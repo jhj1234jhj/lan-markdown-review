@@ -294,6 +294,9 @@ function openEditor() {
   const source = $('edit-source');
   source.value = state.doc.revision.markdown;
   editDirty = false;
+  const label = $('edit-label');
+  label.textContent = state.doc.title;
+  label.title = state.doc.title;
   setEditMode(true);
   renderEditPreview();
   requestAnimationFrame(() => { source.focus(); source.setSelectionRange(0, 0); });
