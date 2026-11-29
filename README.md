@@ -1,4 +1,4 @@
-# 共阅 · 局域网 Markdown 协作评审
+# AI for Design · 局域网 Markdown 协作评审
 
 把一份 Markdown 交给大家评审：所有人打开同一个链接，**划词批注**、回复讨论，最后把意见导出成 Markdown / JSON 交回给作者或 AI 工具继续修改。
 
@@ -10,11 +10,11 @@
 pnpm install
 pnpm build      # 生成 public/dist；首次，以及每次改过 src/ 之后都要跑
 pnpm start
-# 共阅已启动：http://localhost:6767
+# AI for Design 已启动：http://localhost:6767
 # 局域网：http://192.168.x.x:6767
 ```
 
-浏览器打开 http://localhost:6767 就能用；首次启动会自动创建数据库，并播种一篇《欢迎来到共阅》的示例文档。不想用 pnpm 的话，`node scripts/build.mjs && node server.mjs` 等价。
+浏览器打开 http://localhost:6767 就能用；首次启动会自动创建数据库，并播种一篇《欢迎来到 AI for Design》的示例文档。不想用 pnpm 的话，`node scripts/build.mjs && node server.mjs` 等价。
 
 | 环境变量 | 默认值 | 说明 |
 | --- | --- | --- |
@@ -28,7 +28,7 @@ pnpm start
 
 ## 适合什么场景
 
-用 AI 生成一份方案 / 需求 / 文档 → 需要几位同事逐段提意见 → 汇总后统一修改。常见做法是转成 Word 或者截图圈画，批注和原文很快失联；共阅让每条意见都带着「它指的是哪句话」。
+用 AI 生成一份方案 / 需求 / 文档 → 需要几位同事逐段提意见 → 汇总后统一修改。常见做法是转成 Word 或者截图圈画，批注和原文很快失联；AI for Design 让每条意见都带着「它指的是哪句话」。
 
 ## 使用流程
 

@@ -16,7 +16,7 @@ const text = (value, label, max = 20000) => {
   if (typeof value !== 'string' || !value.trim() || value.length > max) fail(400, `${label}不能为空，且不超过 ${max} 个字符`);
   return value.trim();
 };
-const STARTER = '# 欢迎来到共阅\n\n让每一条建议，都回到它所指的那句话。\n\n## 开始一轮评审\n\n1. 点击左侧 **导入文档**，选择 Codex 生成的 Markdown 文件。\n2. 点击右上角 **分享**，把局域网链接发给同事。\n3. 在正文中选中一句话，点击 **添加批注**，写下问题或建议。\n4. 在右侧回复、讨论；对每条批注点「同意」或「拒绝」，不表态就是「未批注」。\n5. 点击 **导出意见**，将整理好的反馈交给 Codex。\n\n## 试着批注这句话\n\n第一版应支持多人在同一份文档上讨论，并保留每一条修改建议。\n\n你可以选中上面任意文字，提出一个问题。选中的文字会高亮，点击高亮可以回到讨论。\n\n## 文档修改后怎么处理\n\n用 **上传新版本** 提交修改后的 Markdown。每个版本独立保存正文和批注，旧版本仍可打开；新版本不会自动继承旧批注，避免建议错位。\n\n| 功能 | 用法 |\n| --- | --- |\n| 段落批注 | 选中文字后添加批注 |\n| 整体建议 | 点击右侧“整体建议” |\n| 回复讨论 | 点击批注卡片中的回复 |\n| 导出意见 | 导出 Markdown 或 JSON |\n\n## 代码和图示\n\n```javascript\nconst review = { document: "方案.md", version: 1 };\nconsole.log("一起把文档审得更清楚", review);\n```\n\n```mermaid\nflowchart LR\n  A[生成文档] --> B[团队批注]\n  B --> C[汇总意见]\n  C --> D[修订文档]\n```\n\n## 局域网使用\n\n所有文档和批注保存在启动服务的电脑上。协作成员填写姓名即可参与；请保持服务运行，并让电脑连接同一个局域网。\n';
+const STARTER = '# 欢迎来到 AI for Design\n\n让每一条建议，都回到它所指的那句话。\n\n## 开始一轮评审\n\n1. 点击左侧 **导入文档**，选择 Codex 生成的 Markdown 文件。\n2. 点击右上角 **分享**，把局域网链接发给同事。\n3. 在正文中选中一句话，点击 **添加批注**，写下问题或建议。\n4. 在右侧回复、讨论；对每条批注点「同意」或「拒绝」，不表态就是「未批注」。\n5. 点击 **导出意见**，将整理好的反馈交给 Codex。\n\n## 试着批注这句话\n\n第一版应支持多人在同一份文档上讨论，并保留每一条修改建议。\n\n你可以选中上面任意文字，提出一个问题。选中的文字会高亮，点击高亮可以回到讨论。\n\n## 文档修改后怎么处理\n\n用 **上传新版本** 提交修改后的 Markdown。每个版本独立保存正文和批注，旧版本仍可打开；新版本不会自动继承旧批注，避免建议错位。\n\n| 功能 | 用法 |\n| --- | --- |\n| 段落批注 | 选中文字后添加批注 |\n| 整体建议 | 点击右侧“整体建议” |\n| 回复讨论 | 点击批注卡片中的回复 |\n| 导出意见 | 导出 Markdown 或 JSON |\n\n## 代码和图示\n\n```javascript\nconst review = { document: "方案.md", version: 1 };\nconsole.log("一起把文档审得更清楚", review);\n```\n\n```mermaid\nflowchart LR\n  A[生成文档] --> B[团队批注]\n  B --> C[汇总意见]\n  C --> D[修订文档]\n```\n\n## 局域网使用\n\n所有文档和批注保存在启动服务的电脑上。协作成员填写姓名即可参与；请保持服务运行，并让电脑连接同一个局域网。\n';
 
 // 对外短 id：去掉容易看错的 0/1/i/l/o，8 位足够一个团队用。
 const SHORT_ALPHABET = '23456789abcdefghjkmnpqrstuvwxyz';
@@ -228,7 +228,7 @@ export function createApp({ dataDir = process.env.REVIEW_DATA_DIR || join(ROOT, 
     if (include.includes('versions')) result.versions = stmt('SELECT version, created, author, hash FROM revisions WHERE doc_id=? ORDER BY version DESC').all(doc.id);
     return result;
   };
-  if (seed && !stmt('SELECT id FROM documents LIMIT 1').get()) createDocument({ filename: '开始使用.md', markdown: STARTER }, '共阅');
+  if (seed && !stmt('SELECT id FROM documents LIMIT 1').get()) createDocument({ filename: '开始使用.md', markdown: STARTER }, 'AI for Design');
 
   const cookieUser = req => {
     const token = (req.headers.cookie || '').match(/(?:^|;\s*)review_session=([a-f0-9]{64})(?:;|$)/)?.[1];
@@ -568,7 +568,7 @@ export function createApp({ dataDir = process.env.REVIEW_DATA_DIR || join(ROOT, 
 if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
   const port = Number(process.env.PORT || 6767), host = process.env.HOST || '0.0.0.0';
   const app = createApp();
-  app.server.listen(port, host, () => { console.log(`共阅已启动：http://localhost:${port}`); for (const n of Object.values(networkInterfaces()).flat()) if (n.family === 'IPv4' && !n.internal && /^(10\.|192\.168\.|172\.(1[6-9]|2\d|3[01])\.)/.test(n.address)) console.log(`局域网：http://${n.address}:${port}`); console.log(`数据保存在 ${process.env.REVIEW_DATA_DIR || join(ROOT, 'data')}`); });
-  app.server.on('error', e => { console.error(e.code === 'EADDRINUSE' ? `${port} 端口已被占用，请检查是否已有共阅服务运行。` : e); process.exitCode = 1; });
+  app.server.listen(port, host, () => { console.log(`AI for Design 已启动：http://localhost:${port}`); for (const n of Object.values(networkInterfaces()).flat()) if (n.family === 'IPv4' && !n.internal && /^(10\.|192\.168\.|172\.(1[6-9]|2\d|3[01])\.)/.test(n.address)) console.log(`局域网：http://${n.address}:${port}`); console.log(`数据保存在 ${process.env.REVIEW_DATA_DIR || join(ROOT, 'data')}`); });
+  app.server.on('error', e => { console.error(e.code === 'EADDRINUSE' ? `${port} 端口已被占用，请检查是否已有 AI for Design 服务运行。` : e); process.exitCode = 1; });
   let closing = false; for (const signal of ['SIGINT','SIGTERM']) process.on(signal, () => { if (!closing) { closing = true; app.close().then(() => process.exit(0)); } });
 }

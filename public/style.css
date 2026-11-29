@@ -117,3 +117,6 @@
 .reading-pane.edit-mode .document-head{display:none}
 .reading-pane.edit-mode{padding-top:16px}
 .edit-label{max-width:360px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+
+/* 品牌名过长时保持单行 */
+.brand-text{white-space:nowrap;font-size:16px;line-height:1.25}

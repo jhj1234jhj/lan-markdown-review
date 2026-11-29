@@ -71,7 +71,7 @@ async function openDocument(id, version, { replace = false } = {}) {
   for (const name of ['review-pending','review-agreed','review-rejected','review-open','review-resolved','review-active']) CSS.highlights?.delete(name);
   const path = `/d/${doc.short_id || doc.id}?v=${state.version}`;
   history[replace ? 'replaceState' : 'pushState']({}, '', path);
-  document.title = `${doc.title} · 共阅`;
+  document.title = `${doc.title} · AI for Design`;
   $('toolbar-title').textContent = doc.title; $('document-title').textContent = doc.title;
   $('doc-id').textContent = doc.short_id; $('doc-id').hidden = !doc.short_id; $('doc-id').dataset.id = doc.short_id;
   $('document-filename').textContent = doc.filename; $('document-date').textContent = `${shortDate(doc.revision.created)} · ${doc.revision.author}`;

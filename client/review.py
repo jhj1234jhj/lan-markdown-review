@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""共阅客户端：把 Markdown 推到评审服务，或取回最新稿与意见。
+"""AI for Design 客户端：把 Markdown 推到评审服务，或取回最新稿与意见。
 
 用法示例：
     review.py register --account hjh --name 何建华
@@ -245,7 +245,7 @@ def main():
     common.add_argument("--token", default=argparse.SUPPRESS, help="Bearer token")
     common.add_argument("--json", action="store_true", default=argparse.SUPPRESS, help="输出原始 JSON")
 
-    parser = argparse.ArgumentParser(prog="review.py", description="共阅：局域网 Markdown 评审客户端")
+    parser = argparse.ArgumentParser(prog="review.py", description="AI for Design：局域网 Markdown 评审客户端")
     parser.add_argument("--base", default=DEFAULT_BASE, help=f"服务地址（默认 {DEFAULT_BASE}）")
     parser.add_argument("--token", default=os.environ.get(TOKEN_ENV), help="Bearer token（默认读 REVIEW_TOKEN）")
     parser.add_argument("--json", action="store_true", help="输出原始 JSON")
