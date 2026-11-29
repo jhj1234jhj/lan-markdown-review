@@ -2,7 +2,7 @@ import { renderDocument, escapeHTML as esc } from './render.js';
 import { describeSelection, anchorComment } from './anchoring.js';
 
 const $ = id => document.getElementById(id);
-const state = { user: null, documents: [], doc: null, version: null, comments: [], filter: 'pending', selected: null, ranges: new Map(), addresses: [], stream: null, pending: null, importMode: 'new', files: [], sourceFile: null, loading: 0, replies: new Set() };
+const state = { user: null, documents: [], doc: null, version: null, comments: [], filter: 'pending', selected: null, ranges: new Map(), addresses: [], stream: null, pending: null, importMode: 'new', files: [], sourceFile: null, loading: 0, replies: new Set(), editing: false };
 let toastTimer, onIdentity, exportEditing = null;
 const date = value => new Date(value).toLocaleString('zh-CN', { month:'2-digit',day:'2-digit',hour:'2-digit',minute:'2-digit',hour12:false });
 const shortDate = value => new Date(value).toLocaleDateString('zh-CN', { month:'long',day:'numeric' });
@@ -59,6 +59,7 @@ function renderLibrary() {
 }
 async function openDocument(id, version, { replace = false } = {}) {
   const token = ++state.loading;
+  if (state.editing) exitEditMode();
   const doc = await api(`/api/documents/${id}${version ? `?v=${version}` : ''}`);
   if (token !== state.loading) return;
   state.stream?.close(); state.doc = doc; state.version = doc.revision.version; state.comments = []; state.ranges.clear(); state.selected = null; state.replies.clear();
@@ -219,8 +220,11 @@ function setRedoStack(stack) {
 }
 function updateVersionButtons() {
   if (!state.doc) return;
-  $('undo-version').disabled = state.doc.latest <= 1;
-  $('redo-version').disabled = redoStack().length === 0;
+  const editing = state.editing;
+  $('undo-version').disabled = editing || state.doc.latest <= 1;
+  $('redo-version').disabled = editing || redoStack().length === 0;
+  $('edit-document').disabled = editing;
+  $('upload-version').disabled = editing;
 }
 function firstChangeLine(diff, side) {
   let oldLine = 1, newLine = 1;
@@ -287,15 +291,55 @@ async function redoVersion() {
 function openEditor() {
   requireDocument();
   if (state.version !== state.doc.latest) throw new Error(`请先切回当前版本 v${state.doc.latest} 再编辑`);
-  const area = $('editor-markdown');
-  area.value = state.doc.revision.markdown;
-  $('editor-hint').textContent = `当前 v${state.version}，保存后成为 v${state.doc.latest + 1}，并自动打开「修改记录」对比。`;
-  $('editor-count').textContent = `${area.value.length} 字符`;
-  $('editor-dialog').showModal();
-  setTimeout(() => { area.focus(); area.setSelectionRange(0, 0); }, 30);
+  const source = $('edit-source');
+  source.value = state.doc.revision.markdown;
+  editDirty = false;
+  setEditMode(true);
+  renderEditPreview();
+  requestAnimationFrame(() => { source.focus(); source.setSelectionRange(0, 0); });
+}
+let editTimer = null, editDirty = false, syncingScroll = false;
+function setEditMode(on) {
+  state.editing = on;
+  document.querySelector('.reading-pane').classList.toggle('edit-mode', on);
+  $('edit-toolbar').hidden = !on;
+  $('edit-split').hidden = !on;
+  updateVersionButtons();
+}
+function exitEditMode() {
+  clearTimeout(editTimer);
+  setEditMode(false);
+}
+async function renderEditPreview() {
+  if (!state.doc) return;
+  await renderDocument($('edit-preview'), $('edit-source').value, { docId: state.doc.id, version: state.version, sourcePath: state.doc.revision.source_path });
+}
+function previewPane() { return $('edit-preview-pane'); }
+function syncScroll(from, to) {
+  if (syncingScroll) return;
+  syncingScroll = true;
+  const fromMax = Math.max(1, from.scrollHeight - from.clientHeight);
+  const toMax = Math.max(0, to.scrollHeight - to.clientHeight);
+  to.scrollTop = (from.scrollTop / fromMax) * toMax;
+  requestAnimationFrame(() => { syncingScroll = false; });
+}
+async function saveEdit() {
+  requireDocument();
+  const markdown = $('edit-source').value;
+  if (!markdown.trim()) throw new Error('正文不能为空');
+  const result = await api(`/api/documents/${state.doc.id}/revisions`, {
+    method: 'POST',
+    body: { baseVersion: state.version, markdown, filename: state.doc.filename, sourcePath: state.doc.revision.source_path },
+  });
+  exitEditMode();
+  setRedoStack([]);
+  await loadLibrary();
+  await openDocument(state.doc.id, result.version);
+  toast(`已保存为 v${result.version}`);
 }
 async function deleteDocument(ref, title) {
   if (!window.confirm(`删除「${title}」？文档的所有版本和批注都会一起删除，无法恢复。`)) return;
+  if (state.editing) exitEditMode();
   const removing = Boolean(state.doc && (state.doc.short_id === ref || state.doc.id === ref));
   await api(`/api/documents/${ref}`, { method: 'DELETE' });
   if (removing) {
@@ -384,25 +428,21 @@ $('doc-id').addEventListener('click', run(async () => {
     toast(`文档编号：${id}`);
   }
 }));
-$('editor-markdown').addEventListener('input', e => { $('editor-count').textContent = `${e.target.value.length} 字符`; });
-$('editor-form').addEventListener('submit', run(async e => {
-  e.preventDefault();
-  await busyForm(e.currentTarget, async () => {
-    const markdown = $('editor-markdown').value;
-    if (!markdown.trim()) throw new Error('正文不能为空');
-    if (state.version !== state.doc.latest) throw new Error(`请先切回当前版本 v${state.doc.latest} 再编辑`);
-    const previous = state.version;
-    const result = await api(`/api/documents/${state.doc.id}/revisions`, {
-      method: 'POST',
-      body: { baseVersion: previous, markdown, filename: state.doc.filename, sourcePath: state.doc.revision.source_path },
-    });
-    $('editor-dialog').close();
-    setRedoStack([]);
-    await loadLibrary();
-    await openDocument(state.doc.id, result.version);
-    toast(`已保存为 v${result.version}，正在显示修改记录`);
-  });
-}));
+$('edit-source').addEventListener('input', () => {
+  editDirty = true;
+  clearTimeout(editTimer);
+  editTimer = setTimeout(run(async () => {
+    await renderEditPreview();
+    syncScroll($('edit-source'), previewPane());
+  }), 260);
+});
+$('edit-source').addEventListener('scroll', () => syncScroll($('edit-source'), previewPane()));
+previewPane().addEventListener('scroll', () => syncScroll(previewPane(), $('edit-source')));
+$('edit-save').addEventListener('click', run(saveEdit));
+$('edit-cancel').addEventListener('click', () => {
+  if (editDirty && !window.confirm('放弃本次编辑？')) return;
+  exitEditMode();
+});
 $('file-input').addEventListener('change', run(e => receiveFiles(e.target.files)));
 $('folder-input').addEventListener('change', run(e => receiveFiles(e.target.files)));
 for (const event of ['dragenter','dragover']) $('dropzone').addEventListener(event, e => { e.preventDefault(); $('dropzone').classList.add('dragging'); });
@@ -471,7 +511,11 @@ $('comments').addEventListener('submit', run(async e => {
   const form = e.target.closest('.reply-form'); if (!form) return; e.preventDefault();
   await busyForm(form, async () => { await api(`/api/comments/${form.dataset.id}/replies`, { method:'POST', body:{ body:form.querySelector('textarea').value } }); state.replies.delete(form.dataset.id); await loadComments(); toast('回复已发送'); });
 }));
-document.addEventListener('keydown', e => { if ((e.ctrlKey || e.metaKey) && e.key === 'Enter' && e.target.matches('textarea')) { const form = e.target.closest('form'); if (form) { e.preventDefault(); form.requestSubmit(); } } });
+document.addEventListener('keydown', e => {
+  if (!(e.ctrlKey || e.metaKey) || e.key !== 'Enter') return;
+  if (e.target.id === 'edit-source') { e.preventDefault(); run(saveEdit)(); return; }
+  if (e.target.matches('textarea')) { const form = e.target.closest('form'); if (form) { e.preventDefault(); form.requestSubmit(); } }
+});
 $('share-button').addEventListener('click', run(() => {
   requireDocument(); const origin = ['localhost','127.0.0.1','[::1]'].includes(location.hostname) ? state.addresses[0] || location.origin : location.origin;
   $('share-url').value = `${origin}/d/${state.doc.short_id || state.doc.id}?v=${state.version}`;
