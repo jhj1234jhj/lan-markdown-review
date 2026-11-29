@@ -51,36 +51,14 @@
 .segmented button{border:0;background:#fff;color:#6b7789;font-size:12px;padding:6px 10px;min-height:0;border-radius:0}
 .segmented button + button{border-left:1px solid #eef1f7}
 .segmented button.on{background:#efeefe;color:#4f46e5;font-weight:600}
-.diff-switch{display:inline-flex;align-items:center;gap:6px;font-size:12px;color:#6b7789;white-space:nowrap}
-.diff-switch input{width:auto;margin:0}
-.view-tools select{width:auto;font-size:12px;padding:5px 24px 5px 8px}
-.diff-summary{font-size:12px;color:#8a94a8;background:#f5f7fb;border:1px solid #e6eaf2;border-radius:999px;padding:3px 10px}
-.diff-summary b{color:#1f7a43;font-weight:600}
-.diff-summary i{color:#a13a3a;font-style:normal;font-weight:600}
-.markdown-body.diff-mode .diff-inserted{background:#eafaf0;box-shadow:inset 3px 0 #34a35e;border-radius:5px;padding:3px 12px;margin-left:-12px}
-.markdown-body.diff-mode .diff-deleted{background:#fdf0f0;box-shadow:inset 3px 0 #d05a5a;border-radius:5px;padding:3px 12px;margin-left:-12px;opacity:.9}
-.markdown-body.diff-mode .diff-deleted *{text-decoration:line-through;text-decoration-color:#cf9b9b}
-.markdown-body.diff-mode .diff-deleted .mermaid-block{filter:grayscale(.6)}
-.review-pane.diff-mode .orphan-label{display:none}
 
 /* 编辑正文 */
 .editor-modal{width:min(920px,94vw);max-width:920px}
 .editor-textarea{width:100%;height:min(52vh,520px);font-family:ui-monospace,SFMono-Regular,Consolas,"Courier New",monospace;font-size:13px;line-height:1.7;white-space:pre;overflow:auto;resize:vertical;background:#fbfcfe}
 .editor-footer{display:flex;justify-content:space-between;gap:10px;margin-top:6px}
-/* 修改记录的紧凑视图：隐藏旧内容，只留改动处的细边 */
-.markdown-body.diff-mode.diff-compact .diff-deleted{display:none}
-.markdown-body.diff-mode.diff-compact .diff-inserted{background:none;box-shadow:inset 2px 0 #7fb894;padding:0 0 0 6px;margin-left:-6px;border-radius:0}
 
-/* 词级修订：只标改动的词，不铺满整段 */
-.diff-ins{background:#d9f2e1;text-decoration:none;border-radius:2px}
-.diff-del{background:#fbe0e0;color:#8f3b3b;text-decoration:line-through;border-radius:2px}
-.markdown-body.diff-mode.diff-compact .diff-del{display:none}
-.markdown-body.diff-mode.diff-compact .diff-ins{background:none;border-bottom:2px solid #7fb894;border-radius:0}
 
 /* 版本操作与版本记录 */
-.version-actions{display:flex;flex-wrap:wrap;justify-content:flex-end;gap:2px 10px}
-.version-actions .text-button{font-size:12px}
-.version-actions .text-button:disabled{color:#b9c0cc;cursor:not-allowed;text-decoration:none}
 .version-list{list-style:none;margin:14px 0 0;padding:0;max-height:46vh;overflow:auto}
 .version-list li{display:flex;align-items:center;justify-content:space-between;gap:10px;padding:10px 4px;border-bottom:1px solid #eef1f6}
 .version-list li.current{background:#fafaff}
@@ -88,7 +66,6 @@
 .version-main strong{font-weight:650;color:#2f3a4f}
 .version-meta{font-size:12px;color:#8a94a8;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .version-tag{font-size:11px;color:#4f46e5;background:#efeefe;border-radius:999px;padding:1px 7px}
-.version-list .text-button:disabled{color:#c2c8d4;cursor:not-allowed;text-decoration:none}
 
 /* 版本号标签与撤销定位高亮 */
 .version-label{font-size:12px;color:#5c6880;background:#f1f3f8;border:1px solid #e3e8f1;border-radius:999px;padding:3px 10px;white-space:nowrap;cursor:pointer}
@@ -104,8 +81,6 @@
 .tool-button:hover{background:#f3f5fb;color:#3f4b60}
 .tool-button:disabled{color:#c2c8d4;background:none;cursor:not-allowed}
 .toolbar .segmented button{font-size:11px;padding:4px 8px}
-.toolbar .diff-switch{font-size:11px;gap:4px}
-.toolbar .diff-summary{font-size:11px;padding:2px 8px;max-width:170px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .toolbar .version-label{font-size:11px;padding:2px 8px;cursor:pointer;flex-shrink:0}
 
 /* 窄屏时工具栏换行，避免按钮被挤出屏幕 */
@@ -129,3 +104,5 @@
 /* 顶部文档编号 */
 .doc-id{font-family:ui-monospace,SFMono-Regular,Consolas,monospace;font-size:11px;color:#5c6880;background:#f1f3f8;border:1px solid #e3e8f1;border-radius:6px;padding:2px 6px;margin-left:2px;cursor:pointer;white-space:nowrap}
 .doc-id:hover{background:#e9edf6;color:#3f4b60}
+.toolbar .breadcrumb{flex:1 1 0;min-width:0}
+.toolbar .breadcrumb span{white-space:nowrap}
