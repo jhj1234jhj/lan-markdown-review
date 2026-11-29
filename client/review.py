@@ -11,7 +11,7 @@
     review.py list --account hjh --since 2026-11-01
 
 token 也可以通过环境变量 REVIEW_TOKEN 提供，服务地址用 REVIEW_BASE（默认 http://127.0.0.1:6767）。
-仅依赖标准库。
+输出目录可用 --out 指定，或统一用 REVIEW_OUT_DIR 指定工作目录。仅依赖标准库。
 """
 
 import argparse
@@ -29,6 +29,7 @@ from pathlib import Path
 
 DEFAULT_BASE = os.environ.get("REVIEW_BASE", "http://127.0.0.1:6767").rstrip("/")
 TOKEN_ENV = "REVIEW_TOKEN"
+OUT_ENV = "REVIEW_OUT_DIR"
 IMAGE_MIMES = {"image/png", "image/jpeg", "image/webp", "image/gif"}
 IMAGE_PATTERN = re.compile(r"!\[[^\]]*\]\(([^)\s]+)")
 
@@ -147,13 +148,23 @@ def cmd_submit(args):
     print(f"评审地址：{args.base}{created['url']}")
 
 
+def resolve_out_dir(args_out, fallback):
+    """输出目录优先级：--out > REVIEW_OUT_DIR > 默认目录。"""
+    target = args_out or os.environ.get(OUT_ENV) or fallback
+    return Path(target).expanduser()
+
+
 def cmd_latest(args):
     query = "?include=content" + (f"&v={args.version}" if args.version else "")
     document, _ = request(args.base, "GET", f"/api/service/documents/{urllib.parse.quote(args.ref)}{query}")
     content = document.get("content", "")
-    if args.out:
-        Path(args.out).write_text(content, encoding="utf-8")
-        print(f"{document['title']} · v{document['version']} → {args.out}", file=sys.stderr)
+    out_file = Path(args.out).expanduser() if args.out else None
+    if out_file is None and os.environ.get(OUT_ENV):
+        out_file = Path(os.environ[OUT_ENV]).expanduser() / f"{document['shortId']}-v{document['version']}.md"
+    if out_file:
+        out_file.parent.mkdir(parents=True, exist_ok=True)
+        out_file.write_text(content, encoding="utf-8")
+        print(f"{document['title']} · v{document['version']} → {out_file}", file=sys.stderr)
     else:
         sys.stdout.write(content)
     if args.json:
@@ -191,7 +202,7 @@ def cmd_fetch(args):
     if args.json:
         print(json.dumps(document, ensure_ascii=False, indent=2))
         return
-    out_dir = Path(args.out).expanduser() if args.out else Path(f"review-{document['shortId']}")
+    out_dir = resolve_out_dir(args.out, f"review-{document['shortId']}")
     out_dir.mkdir(parents=True, exist_ok=True)
     stem = document["shortId"]
     (out_dir / f"{stem}-document.md").write_text(document.get("content", ""), encoding="utf-8")
@@ -310,7 +321,7 @@ def main():
     latest = sub.add_parser("latest", parents=[common], help="取回文档最新稿")
     latest.add_argument("ref", help="短 id 或完整 id")
     latest.add_argument("--version", type=int, help="指定版本，默认最新")
-    latest.add_argument("--out", help="写入文件而不是打印到终端")
+    latest.add_argument("--out", help="写入文件；不传则优先用 REVIEW_OUT_DIR，再否则打印到终端")
     latest.set_defaults(func=cmd_latest)
 
     comments = sub.add_parser("comments", parents=[common], help="取回文档的意见")
@@ -320,7 +331,7 @@ def main():
 
     fetch = sub.add_parser("fetch", parents=[common], help="一键取回正文、意见、版本与修改记录")
     fetch.add_argument("ref", help="短 id 或完整 id")
-    fetch.add_argument("--out", help="输出目录，默认 ./review-<短 id>")
+    fetch.add_argument("--out", help="输出目录；默认读 REVIEW_OUT_DIR，否则 ./review-<短 id>")
     fetch.set_defaults(func=cmd_fetch)
 
     diff = sub.add_parser("diff", parents=[common], help="查看两个版本之间的修改记录")

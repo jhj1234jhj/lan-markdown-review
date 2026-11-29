@@ -199,7 +199,7 @@ review-<短id>/
   <短id>-bundle.json     # 完整 JSON（正文、版本、修改记录、意见、图片清单）
 ```
 
-默认目录是**当前工作目录**下的 `review-<短id>/`，用 `--out` 指定别的路径；`--json` 则只把完整 JSON 打印到终端。`latest --out` 写到指定文件，不传 `--out` 就打印到终端。
+默认目录是**当前工作目录**下的 `review-<短id>/`；用 `--out` 指定别的路径（支持绝对路径，例如 `--out D:\output\review`），也可以在环境里统一设置 `REVIEW_OUT_DIR` 作为输出工作目录。优先级：`--out` > `REVIEW_OUT_DIR` > `./review-<短id>`。`latest` 同样会写进 `REVIEW_OUT_DIR` 下；`--json` 则只把完整 JSON 打印到终端。
 
 服务地址默认 `http://127.0.0.1:6767`，用 `--base` 或环境变量 `REVIEW_BASE` 改；`--json` 输出原始结构，方便再接管道。
 
