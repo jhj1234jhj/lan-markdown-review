@@ -217,6 +217,80 @@ test('uploading the same content again creates an independent document', async (
   } finally { await app.close(); }
 });
 
+test('document list aggregates comment counts by status', async () => {
+  const app = await launch(tempDir());
+  try {
+    const session = await request(app, '/api/session', 'POST', { name: '计数' });
+    const cookie = session.headers.get('set-cookie').split(';')[0];
+    const created = await request(app, '/api/documents', 'POST', { filename: 'c.md', markdown: '# 计数\n\n正文。\n' }, cookie);
+    const id = created.body.id;
+    const make = async (body, status) => {
+      const comment = await request(app, `/api/documents/${id}/comments`, 'POST', { version: 1, body, quote: '正文。', selectors: [{ type: 'TextQuoteSelector', exact: '正文。' }], sourceLine: 3 }, cookie);
+      if (status) await request(app, `/api/comments/${comment.body.id}`, 'PATCH', { status }, cookie);
+    };
+    await make('一'); await make('二'); await make('三', 'agreed'); await make('四', 'rejected');
+
+    const list = await request(app, '/api/documents');
+    const row = list.body.find(doc => doc.id === id);
+    assert.equal(row.pending_count, 2);
+    assert.equal(row.open_count, 2);
+    assert.equal(row.agreed_count, 1);
+    assert.equal(row.rejected_count, 1);
+    assert.equal(row.comment_count, 4);
+  } finally { await app.close(); }
+});
+
+test('static and JSON responses are gzipped and support ETag revalidation', async () => {
+  const app = await launch(tempDir());
+  try {
+    const asset = await fetch(app.url + '/dist/app.js', { headers: { 'Accept-Encoding': 'gzip' } });
+    assert.equal(asset.status, 200);
+    assert.equal(asset.headers.get('content-encoding'), 'gzip');
+    assert.ok((await asset.arrayBuffer()).byteLength > 1000);
+
+    const plain = await fetch(app.url + '/dist/app.js', { headers: { 'Accept-Encoding': 'identity' } });
+    assert.equal(plain.headers.get('content-encoding'), null);
+
+    const page = await fetch(app.url + '/');
+    const etag = page.headers.get('etag');
+    assert.ok(etag);
+    const cached = await fetch(app.url + '/', { headers: { 'If-None-Match': etag } });
+    assert.equal(cached.status, 304);
+
+    const session = await request(app, '/api/session', 'POST', { name: '压缩' });
+    const cookie = session.headers.get('set-cookie').split(';')[0];
+    for (let i = 0; i < 12; i += 1) await request(app, '/api/documents', 'POST', { filename: `g${i}.md`, markdown: `# 文档 ${i}\n\n内容\n` }, cookie);
+    const list = await fetch(app.url + '/api/documents', { headers: { 'Accept-Encoding': 'gzip', Cookie: cookie } });
+    assert.equal(list.headers.get('content-encoding'), 'gzip');
+    assert.ok(JSON.parse(await list.text()).length >= 12);
+  } finally { await app.close(); }
+});
+
+test('performance smoke: 300-document list and 200-thread conversation stay responsive', async () => {
+  const app = await launch(tempDir());
+  try {
+    const session = await request(app, '/api/session', 'POST', { name: '性能' });
+    const cookie = session.headers.get('set-cookie').split(';')[0];
+    for (let i = 0; i < 300; i += 1) await request(app, '/api/documents', 'POST', { filename: `p${i}.md`, markdown: `# 文档 ${i}\n\n内容 ${i}\n` }, cookie);
+
+    const listStart = performance.now();
+    const list = await request(app, '/api/documents');
+    const listMs = performance.now() - listStart;
+    assert.equal(list.body.length, 300);
+    assert.ok(listMs < 800, `list of 300 documents took ${listMs.toFixed(1)}ms`);
+
+    const doc = list.body[0];
+    for (let i = 0; i < 200; i += 1) {
+      await request(app, `/api/documents/${doc.id}/comments`, 'POST', { version: doc.latest, body: `意见 ${i}`, quote: '内容', selectors: [{ type: 'TextQuoteSelector', exact: '内容' }], sourceLine: 3 }, cookie);
+    }
+    const threadStart = performance.now();
+    const threads = await request(app, `/api/documents/${doc.id}/comments?v=${doc.latest}`);
+    const threadMs = performance.now() - threadStart;
+    assert.equal(threads.body.length, 200);
+    assert.ok(threadMs < 600, `200-thread conversation took ${threadMs.toFixed(1)}ms`);
+  } finally { await app.close(); }
+});
+
 test('editing a version carries images forward', async () => {
   const app = await launch(tempDir());
   try {

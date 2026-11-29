@@ -202,12 +202,32 @@ python client/review.py list --account alice --since 2026-11-01
 ## 测试与验收
 
 ```powershell
-pnpm test     # node --test：接口、账号与 token、短 id、SSE、导出、版本隔离、重启持久化、非法输入、跨站拦截、锚定
+pnpm test     # node --test：接口、账号与 token、短 id、SSE、导出、版本隔离、重启持久化、非法输入、跨站拦截、锚定、压缩、性能冒烟
 pnpm build    # esbuild 打包 src/ → public/dist
 pnpm qa       # 6768 端口，独立数据目录，手动浏览器验收
 ```
 
 锚定测试会在 `qa/.cache/` 里生成一个 `anchoring-qa.mjs` 打包产物（因为 `vendor/` 是 TypeScript，Node 不能直接 import），该目录已 gitignore。
+
+## 性能
+
+本机基准（`node scripts/bench.mjs 800`：800 篇文档、200 条批注 + 200 回复、60 个版本）：
+
+| 场景 | 优化前 | 优化后 |
+| --- | --- | --- |
+| 文档列表（800 篇） | 5.1ms · 188KB | 4.8–5.1ms · **21.7KB**（gzip） |
+| 批注（200 条 + 200 回复） | 5.2ms · 127KB | **3.5–4.1ms** · 13KB（批量取回复） |
+| `app.js` 传输 | 305KB | **110KB**（gzip） |
+| 再次访问静态资源 | 200 + 全文 | **304**（ETag 命中） |
+| 300 条批注下切换状态 | ~100ms | **~70ms**（增量锚点） |
+
+三轮优化：
+
+1. **查询层**：批注回复一次批量查询替代 N+1；文档列表用一次聚合连接替代 5 个相关子查询；补 `comments(doc_id,version,status)`、`documents(updated)` 索引；SQLite 开 `synchronous=NORMAL`、`cache_size=16MB`、`temp_store=MEMORY`。
+2. **传输层**：静态文件按 mtime 缓存，输出 `ETag` 与 gzip，命中 `If-None-Match` 直接 304；超过 1KB 的 JSON 响应自动 gzip；带内容哈希的 chunk 用一年 immutable 缓存。
+3. **渲染层**：批注锚点增量计算（只算新增/失效的，状态切换不再重算全部）；账号下拉按签名缓存；SSE 连发事件合并成一次 120ms 刷新。
+
+复测命令：`node scripts/bench.mjs 800`；`tests/server.test.mjs` 里的 `performance smoke` 用例会守住列表与批注的响应时间。
 
 ## 第三方
 

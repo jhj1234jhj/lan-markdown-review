@@ -2,7 +2,7 @@ import { renderDocument, escapeHTML as esc } from './render.js';
 import { describeSelection, anchorComment } from './anchoring.js';
 
 const $ = id => document.getElementById(id);
-const state = { user: null, documents: [], doc: null, version: null, comments: [], filter: 'pending', selected: null, ranges: new Map(), addresses: [], stream: null, pending: null, importMode: 'new', files: [], sourceFile: null, loading: 0, replies: new Set(), editing: false };
+const state = { user: null, documents: [], doc: null, version: null, comments: [], filter: 'pending', selected: null, ranges: new Map(), addresses: [], stream: null, pending: null, importMode: 'new', files: [], sourceFile: null, loading: 0, replies: new Set(), editing: false, anchorsDirty: true };
 let toastTimer, onIdentity, exportEditing = null;
 const date = value => new Date(value).toLocaleString('zh-CN', { month:'2-digit',day:'2-digit',hour:'2-digit',minute:'2-digit',hour12:false });
 const shortDate = value => new Date(value).toLocaleDateString('zh-CN', { month:'long',day:'numeric' });
@@ -26,10 +26,14 @@ const docIcon = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M14 3H5v18
 const ownerLabel = d => d.owner_account ? `@${d.owner_account}` : (d.owner_name || '未署名');
 const ownerKey = d => d.owner_account || d.owner_name || '';
 async function loadLibrary() { state.documents = await api('/api/documents'); renderLibrary(); }
+let ownerOptionsSignature = null;
 function renderOwnerOptions() {
   const select = $('owner-filter'), current = select.value, owners = new Map();
   for (const doc of state.documents) if (ownerKey(doc)) owners.set(ownerKey(doc), ownerLabel(doc));
   const entries = [...owners].sort((a, b) => a[1].localeCompare(b[1], 'zh-CN'));
+  const signature = entries.map(([key, label]) => `${key}\u0000${label}`).join('\u0001');
+  if (signature === ownerOptionsSignature) return; // 账号没变就不重建下拉，避免每次搜索/刷新都重排
+  ownerOptionsSignature = signature;
   select.innerHTML = '<option value="">全部账号</option>' + entries.map(([key, label]) => `<option value="${esc(key)}">${esc(label)}</option>`).join('');
   select.value = owners.has(current) ? current : '';
 }
@@ -62,7 +66,7 @@ async function openDocument(id, version, { replace = false } = {}) {
   if (state.editing) exitEditMode();
   const doc = await api(`/api/documents/${id}${version ? `?v=${version}` : ''}`);
   if (token !== state.loading) return;
-  state.stream?.close(); state.doc = doc; state.version = doc.revision.version; state.comments = []; state.ranges.clear(); state.selected = null; state.replies.clear();
+  state.stream?.close(); state.doc = doc; state.version = doc.revision.version; state.comments = []; state.ranges.clear(); state.anchorsDirty = true; state.selected = null; state.replies.clear();
   clearSelection();
   for (const name of ['review-pending','review-agreed','review-rejected','review-open','review-resolved','review-active']) CSS.highlights?.delete(name);
   const path = `/d/${doc.short_id || doc.id}?v=${state.version}`;
@@ -83,19 +87,25 @@ async function openDocument(id, version, { replace = false } = {}) {
   if (token !== state.loading) return;
   const stream = new EventSource(`/api/documents/${id}/events`); state.stream = stream;
   stream.addEventListener('ready', () => { connection(true); run(loadComments)(); });
-  stream.addEventListener('update', run(async e => {
-    const event = JSON.parse(e.data);
-    await loadLibrary();
-    if (event.docId === state.doc?.id) {
-      if (event.type === 'documents') {
-        const fresh = await api(`/api/documents/${id}`);
-        state.doc.latest = fresh.latest; state.doc.versions = fresh.versions;
-        $('version-label').textContent = `v${fresh.latest}`;
-        updateVersionButtons();
+  // 同一时间可能连着来几条更新（评论+文档计数），合并成一次刷新
+  let sseTimer = null, sseEvent = null;
+  stream.addEventListener('update', e => {
+    sseEvent = JSON.parse(e.data);
+    clearTimeout(sseTimer);
+    sseTimer = setTimeout(run(async () => {
+      const event = sseEvent; sseEvent = null;
+      await loadLibrary();
+      if (event.docId === state.doc?.id) {
+        if (event.type === 'documents') {
+          const fresh = await api(`/api/documents/${id}`);
+          state.doc.latest = fresh.latest; state.doc.versions = fresh.versions;
+          $('version-label').textContent = `v${fresh.latest}`;
+          updateVersionButtons();
+        }
+        await loadComments();
       }
-      await loadComments();
-    }
-  }));
+    }), 120);
+  });
   stream.onerror = () => connection(false);
   const commentId = sessionStorage.getItem('review-focus-comment');
   if (commentId) { sessionStorage.removeItem('review-focus-comment'); focusComment(commentId); }
@@ -107,6 +117,7 @@ function renderOutline() {
 async function renderBody() {
   const content = $('document-content'), doc = state.doc;
   await renderDocument(content, doc.revision.markdown, { docId: doc.id, version: state.version, sourcePath: doc.revision.source_path });
+  state.anchorsDirty = true;
   [...content.querySelectorAll('h1,h2,h3')].forEach((heading, index) => { heading.id = `heading-${index}`; });
 }
 async function loadComments() {
@@ -123,14 +134,20 @@ const STATUS = {
 };
 const statusOf = status => STATUS[status] || STATUS.pending;
 function updateHighlights() {
-  state.ranges.clear();
-  const buckets = { pending: [], agreed: [], rejected: [] };
+  if (state.anchorsDirty) state.ranges.clear();
+  const buckets = { pending: [], agreed: [], rejected: [] }, live = new Set();
   for (const c of state.comments) {
-    const range = anchorComment($('document-content'), c);
-    if (!range) continue;
-    state.ranges.set(c.id, range);
+    live.add(c.id);
+    let range = state.ranges.get(c.id);
+    if (!range) {
+      range = anchorComment($('document-content'), c);
+      if (!range) continue;
+      state.ranges.set(c.id, range);
+    }
     buckets[buckets[c.status] ? c.status : 'pending'].push(range);
   }
+  for (const id of [...state.ranges.keys()]) if (!live.has(id)) state.ranges.delete(id);
+  state.anchorsDirty = false;
   if (CSS.highlights) {
     for (const [key, ranges] of Object.entries(buckets)) CSS.highlights.set(STATUS[key].highlight, new Highlight(...ranges));
     CSS.highlights.set('review-active', new Highlight(...(state.ranges.has(state.selected) ? [state.ranges.get(state.selected)] : [])));

@@ -1,7 +1,8 @@
 import http from 'node:http';
 import { DatabaseSync } from 'node:sqlite';
 import { randomUUID, randomBytes, createHash, randomInt } from 'node:crypto';
-import { mkdirSync, readFileSync, existsSync } from 'node:fs';
+import { mkdirSync, readFileSync, existsSync, statSync } from 'node:fs';
+import { gzipSync } from 'node:zlib';
 import { dirname, resolve, extname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { networkInterfaces } from 'node:os';
@@ -73,6 +74,7 @@ export function createApp({ dataDir = process.env.REVIEW_DATA_DIR || join(ROOT, 
   mkdirSync(dataDir, { recursive: true });
   const db = new DatabaseSync(join(dataDir, 'review.sqlite'));
   db.exec(`PRAGMA journal_mode=WAL; PRAGMA foreign_keys=ON; PRAGMA busy_timeout=5000;
+    PRAGMA synchronous=NORMAL; PRAGMA cache_size=-16000; PRAGMA temp_store=MEMORY;
     CREATE TABLE IF NOT EXISTS users (id TEXT PRIMARY KEY, name TEXT NOT NULL);
     CREATE TABLE IF NOT EXISTS sessions (token TEXT PRIMARY KEY, user_id TEXT REFERENCES users(id));
     CREATE TABLE IF NOT EXISTS documents (id TEXT PRIMARY KEY, title TEXT NOT NULL, filename TEXT NOT NULL, created TEXT NOT NULL, updated TEXT NOT NULL, latest INTEGER NOT NULL);
@@ -81,7 +83,9 @@ export function createApp({ dataDir = process.env.REVIEW_DATA_DIR || join(ROOT, 
     CREATE TABLE IF NOT EXISTS comments (id TEXT PRIMARY KEY, doc_id TEXT NOT NULL, version INTEGER NOT NULL, author_id TEXT REFERENCES users(id), author TEXT NOT NULL, body TEXT NOT NULL, quote TEXT NOT NULL, selectors TEXT NOT NULL, source_line INTEGER, status TEXT NOT NULL DEFAULT 'open', created TEXT NOT NULL, updated TEXT NOT NULL, FOREIGN KEY(doc_id,version) REFERENCES revisions(doc_id,version));
     CREATE TABLE IF NOT EXISTS replies (id TEXT PRIMARY KEY, comment_id TEXT REFERENCES comments(id), author_id TEXT REFERENCES users(id), author TEXT NOT NULL, body TEXT NOT NULL, created TEXT NOT NULL);
     CREATE INDEX IF NOT EXISTS comments_document ON comments(doc_id,version);
-    CREATE INDEX IF NOT EXISTS replies_comment ON replies(comment_id);`);
+    CREATE INDEX IF NOT EXISTS comments_doc_version_status ON comments(doc_id, version, status);
+    CREATE INDEX IF NOT EXISTS replies_comment ON replies(comment_id);
+    CREATE INDEX IF NOT EXISTS documents_updated ON documents(updated DESC);`);
   const subscribers = new Map();
   const stmt = sql => db.prepare(sql);
   // 就地迁移：老库没有账号、token、短 id、owner 字段，启动时补齐并回填短 id。
@@ -113,7 +117,19 @@ export function createApp({ dataDir = process.env.REVIEW_DATA_DIR || join(ROOT, 
     || stmt('SELECT * FROM documents WHERE short_id=?').get(ref)
     || fail(404, '文档不存在');
   const revision = (id, version) => stmt('SELECT * FROM revisions WHERE doc_id=? AND version=?').get(id, version) || fail(404, '文档版本不存在');
-  const threads = (id, version, onlyPending = false) => stmt(`SELECT * FROM comments WHERE doc_id=? AND version=? ${onlyPending ? "AND status='pending'" : ''} ORDER BY created`).all(id, version).map(c => ({ ...c, selectors: JSON.parse(c.selectors), replies: stmt('SELECT * FROM replies WHERE comment_id=? ORDER BY created').all(c.id) }));
+  const threads = (id, version, onlyPending = false) => {
+    const comments = stmt(`SELECT * FROM comments WHERE doc_id=? AND version=? ${onlyPending ? "AND status='pending'" : ''} ORDER BY created`).all(id, version);
+    if (!comments.length) return [];
+    // 一次批量取回复，替代“每条批注查一次”的 N+1
+    const ids = comments.map(comment => comment.id), replies = [];
+    for (let offset = 0; offset < ids.length; offset += 400) {
+      const chunk = ids.slice(offset, offset + 400);
+      replies.push(...stmt(`SELECT * FROM replies WHERE comment_id IN (${chunk.map(() => '?').join(',')}) ORDER BY created`).all(...chunk));
+    }
+    const grouped = new Map(ids.map(commentId => [commentId, []]));
+    for (const reply of replies) grouped.get(reply.comment_id)?.push(reply);
+    return comments.map(comment => ({ ...comment, selectors: JSON.parse(comment.selectors), replies: grouped.get(comment.id) || [] }));
+  };
   const notify = (id, type = 'comments') => { for (const [response, sub] of subscribers) if (sub === id || type === 'documents') response.write(`event: update\ndata: ${JSON.stringify({ docId: id, type })}\n\n`); };
   function storeRevision(id, version, body, author) {
     if (typeof body.markdown !== 'string' || !body.markdown.trim() || Buffer.byteLength(body.markdown) > 2 * 1024 * 1024) fail(400, '请选择非空 Markdown 文档（最大 2 MB）');
@@ -175,13 +191,24 @@ export function createApp({ dataDir = process.env.REVIEW_DATA_DIR || join(ROOT, 
   };
   const listDocuments = ({ owner = null, since = null, until = null, limit = 200 } = {}) => stmt(`
     SELECT d.*, u.account AS owner_account,
-      COALESCE(u.name, (SELECT author FROM revisions r WHERE r.doc_id=d.id ORDER BY version LIMIT 1)) AS owner_name,
-      (SELECT COUNT(*) FROM comments c WHERE c.doc_id=d.id AND c.version=d.latest AND c.status='pending') AS open_count,
-      (SELECT COUNT(*) FROM comments c WHERE c.doc_id=d.id AND c.version=d.latest AND c.status='pending') AS pending_count,
-      (SELECT COUNT(*) FROM comments c WHERE c.doc_id=d.id AND c.version=d.latest AND c.status='agreed') AS agreed_count,
-      (SELECT COUNT(*) FROM comments c WHERE c.doc_id=d.id AND c.version=d.latest AND c.status='rejected') AS rejected_count,
-      (SELECT COUNT(*) FROM comments c WHERE c.doc_id=d.id AND c.version=d.latest) AS comment_count
-    FROM documents d LEFT JOIN users u ON u.id=d.owner_id
+      COALESCE(u.name, first.author) AS owner_name,
+      COALESCE(counted.pending, 0) AS pending_count,
+      COALESCE(counted.pending, 0) AS open_count,
+      COALESCE(counted.agreed, 0) AS agreed_count,
+      COALESCE(counted.rejected, 0) AS rejected_count,
+      COALESCE(counted.total, 0) AS comment_count
+    FROM documents d
+    LEFT JOIN users u ON u.id = d.owner_id
+    LEFT JOIN revisions first ON first.doc_id = d.id
+      AND first.version = (SELECT MIN(version) FROM revisions r WHERE r.doc_id = d.id)
+    LEFT JOIN (
+      SELECT doc_id, version,
+        SUM(CASE WHEN status = 'pending' THEN 1 ELSE 0 END) AS pending,
+        SUM(CASE WHEN status = 'agreed' THEN 1 ELSE 0 END) AS agreed,
+        SUM(CASE WHEN status = 'rejected' THEN 1 ELSE 0 END) AS rejected,
+        COUNT(*) AS total
+      FROM comments GROUP BY doc_id, version
+    ) counted ON counted.doc_id = d.id AND counted.version = d.latest
     WHERE (? IS NULL OR d.owner_id IN (SELECT id FROM users WHERE account=? OR name=?) OR d.id IN (SELECT doc_id FROM revisions WHERE author=?))
       AND (? IS NULL OR d.updated>=?) AND (? IS NULL OR d.updated<=?)
     ORDER BY d.updated DESC LIMIT ?`).all(owner, owner, owner, owner, since, since, until, until, limit);
@@ -223,8 +250,44 @@ export function createApp({ dataDir = process.env.REVIEW_DATA_DIR || join(ROOT, 
     for await (const chunk of req) { size += chunk.length; if (size > 12 * 1024 * 1024) fail(413, '上传内容过大'); chunks.push(chunk); }
     try { return JSON.parse(Buffer.concat(chunks).toString('utf8')); } catch { fail(400, 'JSON 格式无效'); }
   }
-  const json = (res, value, status = 200) => { res.writeHead(status, { 'Content-Type': 'application/json; charset=utf-8', 'Cache-Control': 'no-store' }); res.end(JSON.stringify(value)); };
+  const json = (res, value, status = 200) => {
+    const body = Buffer.from(JSON.stringify(value));
+    const headers = { 'Content-Type': 'application/json; charset=utf-8', 'Cache-Control': 'no-store', Vary: 'Accept-Encoding' };
+    if (body.length > 1024 && /\bgzip\b/.test(res.req?.headers['accept-encoding'] || '')) {
+      const zipped = gzipSync(body);
+      headers['Content-Encoding'] = 'gzip'; headers['Content-Length'] = zipped.length;
+      res.writeHead(status, headers); res.end(zipped); return;
+    }
+    headers['Content-Length'] = body.length;
+    res.writeHead(status, headers); res.end(body);
+  };
   const download = (res, contents, filename, mime) => { res.writeHead(200, { 'Content-Type': mime, 'Content-Disposition': `attachment; filename="review-export"; filename*=UTF-8''${encodeURIComponent(filename)}`, 'Cache-Control': 'no-store' }); res.end(contents); };
+  // 静态文件缓存：按 mtime 失效，输出 ETag 与 gzip，命中 ETag 直接 304。
+  const staticCache = new Map();
+  const compressible = mime => /^(text\/|application\/(json|javascript)|image\/svg)/.test(mime);
+  const serveStatic = (req, res, file, mime, method) => {
+    const stat = statSync(file);
+    let entry = staticCache.get(file);
+    if (!entry || entry.mtimeMs !== stat.mtimeMs) {
+      const content = readFileSync(file);
+      entry = { mtimeMs: stat.mtimeMs, content, etag: `"${hash(content)}"`, gzip: compressible(mime) ? gzipSync(content) : null };
+      staticCache.set(file, entry);
+    }
+    const immutable = /[\\/]dist[\\/]chunks[\\/].*-[A-Z0-9]{8}\.js$/.test(file);
+    const headers = {
+      'Content-Type': mime,
+      'Cache-Control': immutable ? 'public, max-age=31536000, immutable' : 'no-cache',
+      ETag: entry.etag,
+      Vary: 'Accept-Encoding',
+    };
+    if (req.headers['if-none-match'] === entry.etag) { res.writeHead(304, headers); res.end(); return; }
+    const useGzip = Boolean(entry.gzip) && /\bgzip\b/.test(req.headers['accept-encoding'] || '');
+    const body = useGzip ? entry.gzip : entry.content;
+    if (useGzip) headers['Content-Encoding'] = 'gzip';
+    headers['Content-Length'] = body.length;
+    res.writeHead(200, headers);
+    res.end(method === 'HEAD' ? undefined : body);
+  };
   const server = http.createServer(async (req, res) => {
     res.setHeader('X-Content-Type-Options', 'nosniff');
     res.setHeader('Referrer-Policy', 'same-origin');
@@ -494,7 +557,7 @@ export function createApp({ dataDir = process.env.REVIEW_DATA_DIR || join(ROOT, 
       if (!file.startsWith(publicDir + '/') && !file.startsWith(publicDir + '\\')) fail(404, '文件不存在');
       if (!existsSync(file)) fail(404, '文件不存在');
       const mime = { '.html':'text/html; charset=utf-8', '.js':'text/javascript; charset=utf-8', '.css':'text/css; charset=utf-8', '.svg':'image/svg+xml', '.woff2':'font/woff2', '.png':'image/png', '.ico':'image/x-icon' }[extname(file)] || 'application/octet-stream';
-      const content = readFileSync(file); res.writeHead(200, { 'Content-Type': mime, 'Cache-Control': 'no-cache' }); res.end(method === 'HEAD' ? undefined : content);
+      serveStatic(req, res, file, mime, method);
     } catch (e) { if (!res.headersSent) json(res, { error: e.status ? e.message : '服务出现异常，请稍后重试' }, e.status || 500); else res.end(); if (!e.status) console.error(e); }
   });
   server.requestTimeout = 30000;
