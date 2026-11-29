@@ -1,6 +1,6 @@
 # AI for Design · 局域网 Markdown 协作评审
 
-把一份 Markdown 交给大家评审：所有人打开同一个链接，**划词批注**、回复讨论，最后把意见导出成 Markdown / JSON 交回给作者或 AI 工具继续修改。
+把一份 Markdown 交给大家评审：所有人打开同一个链接，**划词批注**、回复讨论，最后把正文、修改记录和意见一起导出成 Markdown / JSON 交回给作者或 AI 工具继续修改。
 
 ## 快速开始
 
@@ -39,7 +39,7 @@ pnpm start
 5. **编辑**：点「编辑」进入**左右分栏**——左边改 Markdown，右边实时预览，两边滚动同步，`Ctrl+Enter` 保存；编辑时默认收起左侧文档列表和右侧批注栏，工具条上的「☰ 文档列表」「💬 批注」可以随时展开。保存后成为新版本；没有改动时点保存只提示「没有修改」并退出，不会生成空版本。只改文字时图片沿用上一版。
 6. **回退 / 恢复**：右上角「↶ 回退」删掉最新一版（版本号减一，像 Word 撤销），并自动滚到这次改动的位置闪一下；「↷ 恢复」把刚删掉的那版加回来。回退只删除**锚在被改段落上**的批注：行号落在改动范围内、但引用文字在旧版里仍然存在的也保留（比对前会去掉 Markdown 标记并折叠空白），没受影响的批注迁移到回退后的版本，恢复时再跟着回来。回退后再编辑，会先清掉可恢复的内容，版本号从当前最新继续。到第一个版本不能再回退。
 7. **上传为新文档**：整份文件上传会生成**新的文档编号**，旧文档原样留在左侧列表（带时间），随时可以打开。
-8. **导出意见**：导出 Markdown（便于人读）或 JSON（保留定位信息，便于程序处理）。
+8. **导出意见**：导出 Markdown 或 JSON，除意见与回复外还带**当前正文**和**各版本修改记录**（逐行 `+`/`-`），可以直接交给 Codex / AI 做下一轮修改。
 9. **删除文档**：左侧文档列表每行右侧有个小垃圾桶图标（悬停变清晰），原作者可以删除自己的文档；管理员可以删除任意文档。删除会连同所有版本、批注和图片一起移除，不可恢复。
 
 **文档编号**：工具栏标题旁显示 `ID xxxxxxxx`，点一下复制。把这个编号发给别人或在消息/脚本里使用，就能按编号拉取内容：
@@ -122,13 +122,13 @@ data/                 运行时数据库（gitignore）
 | GET | `/api/documents/:id/comments?v=` | 指定版本的批注与回复 |
 | POST | `/api/documents/:id/comments` | `{version, body, quote, selectors, sourceLine?}` |
 | GET | `/api/documents/:id/source?v=` | 下载该版本 Markdown |
-| GET | `/api/documents/:id/export?v=&format=md\|json&status=pending` | 导出意见；`status=pending` 只要未批注的 |
+| GET | `/api/documents/:id/export?v=&format=md\|json&status=pending` | 导出正文、修改记录与意见；`status=pending` 只要未批注的 |
 | GET | `/api/documents/:id/diff?from=&to=` | 两个版本之间的逐行差异（`equal` / `insert` / `delete`） |
 | GET | `/api/documents/:id/assets/:version/:path` | 随文档导入的图片 |
 | PATCH | `/api/comments/:id` | `{status}`：`pending` / `agreed` / `rejected`，或 `{body}` 改自己的批注 |
 | POST | `/api/comments/:id/replies` | `{body}` 回复 |
 
-JSON 导出格式见代码：`schema: "lan-review/1"`，每条批注带 `target.selector`（两个选择器原文）与 `sourcePath`。
+JSON 导出格式见代码：`schema: "lan-review/2"`，含 `document.markdown`（当前正文）、`changes`（每个相邻版本的 `from`/`to`/`author`/`created`/`added`/`removed`/`ops`）与每条批注的 `target.selector`、`sourcePath`。
 
 ## 服务接口（给程序用）
 
