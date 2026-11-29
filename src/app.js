@@ -2,7 +2,7 @@ import { renderDocument, escapeHTML as esc } from './render.js';
 import { describeSelection, anchorComment } from './anchoring.js';
 
 const $ = id => document.getElementById(id);
-const state = { user: null, documents: [], doc: null, version: null, comments: [], filter: 'pending', selected: null, ranges: new Map(), addresses: [], stream: null, pending: null, importMode: 'new', files: [], sourceFile: null, loading: 0, replies: new Set(), displayMode: 'all' };
+const state = { user: null, documents: [], doc: null, version: null, comments: [], filter: 'pending', selected: null, ranges: new Map(), addresses: [], stream: null, pending: null, importMode: 'new', files: [], sourceFile: null, loading: 0, replies: new Set() };
 let toastTimer, onIdentity, exportEditing = null;
 const date = value => new Date(value).toLocaleString('zh-CN', { month:'2-digit',day:'2-digit',hour:'2-digit',minute:'2-digit',hour12:false });
 const shortDate = value => new Date(value).toLocaleDateString('zh-CN', { month:'long',day:'numeric' });
@@ -99,42 +99,6 @@ async function openDocument(id, version, { replace = false } = {}) {
   const commentId = sessionStorage.getItem('review-focus-comment');
   if (commentId) { sessionStorage.removeItem('review-focus-comment'); focusComment(commentId); }
 }
-/* ---------- 正文显示模式（全部 / 精简）与修改记录（版本对比） ---------- */
-function clearHighlights() {
-  if (!CSS.highlights) return;
-  for (const info of Object.values(STATUS)) CSS.highlights.delete(info.highlight);
-  CSS.highlights.delete('review-active');
-}
-function buildMarginMarkers() {
-  const host = $('margin-markers'), body = document.querySelector('.document-body'), article = $('document-content');
-  if (!host || !body || !article) return;
-  host.replaceChildren();
-  if (state.displayMode !== 'compact' || !state.doc) return;
-  const base = body.getBoundingClientRect(), articleRect = article.getBoundingClientRect();
-  const left = Math.round(articleRect.left - base.left - 18), lanes = new Map();
-  for (const comment of state.comments) {
-    const range = state.ranges.get(comment.id);
-    if (!range) continue;
-    const rect = range.getClientRects()[0] || range.getBoundingClientRect();
-    const top = Math.round(rect.top - base.top);
-    const lane = lanes.get(Math.round(top / 16)) || 0;
-    lanes.set(Math.round(top / 16), lane + 1);
-    const marker = document.createElement('button');
-    marker.type = 'button';
-    marker.className = `margin-marker ${statusOf(comment.status).className}`;
-    marker.style.left = `${left}px`;
-    marker.style.top = `${top + lane * 16}px`;
-    marker.title = `${statusOf(comment.status).label} · ${(comment.quote || '整体建议').slice(0, 40)}`;
-    marker.addEventListener('click', () => focusComment(comment.id));
-    host.append(marker);
-  }
-}
-function applyDisplayMode() {
-  const content = $('document-content');
-  content.classList.toggle('compact', state.displayMode === 'compact');
-  updateHighlights();
-  requestAnimationFrame(buildMarginMarkers);
-}
 function renderOutline() {
   const headings = [...$('document-content').querySelectorAll('h1,h2,h3')];
   $('outline').innerHTML = headings.filter(h => h.tagName !== 'H1').map(h => `<a href="#${h.id}" class="level-${h.tagName.slice(1)}">${esc(h.textContent)}</a>`).join('');
@@ -143,7 +107,6 @@ async function renderBody() {
   const content = $('document-content'), doc = state.doc;
   await renderDocument(content, doc.revision.markdown, { docId: doc.id, version: state.version, sourcePath: doc.revision.source_path });
   [...content.querySelectorAll('h1,h2,h3')].forEach((heading, index) => { heading.id = `heading-${index}`; });
-  applyDisplayMode();
 }
 async function loadComments() {
   if (!state.doc) return;
@@ -167,15 +130,10 @@ function updateHighlights() {
     state.ranges.set(c.id, range);
     buckets[buckets[c.status] ? c.status : 'pending'].push(range);
   }
-  const suppressed = state.displayMode === 'compact';
   if (CSS.highlights) {
-    if (suppressed) clearHighlights();
-    else {
-      for (const [key, ranges] of Object.entries(buckets)) CSS.highlights.set(STATUS[key].highlight, new Highlight(...ranges));
-      CSS.highlights.set('review-active', new Highlight(...(state.ranges.has(state.selected) ? [state.ranges.get(state.selected)] : [])));
-    }
+    for (const [key, ranges] of Object.entries(buckets)) CSS.highlights.set(STATUS[key].highlight, new Highlight(...ranges));
+    CSS.highlights.set('review-active', new Highlight(...(state.ranges.has(state.selected) ? [state.ranges.get(state.selected)] : [])));
   }
-  buildMarginMarkers();
 }
 const avatar = name => `<span class="avatar">${esc(name?.slice(0, 1) || '?')}</span>`;
 function renderComments() {
@@ -475,13 +433,6 @@ $('document-list').addEventListener('click', run(async e => {
 }));
 $('outline').addEventListener('click', e => { const link = e.target.closest('a'); if (link) { e.preventDefault(); $(link.hash.slice(1))?.scrollIntoView({ behavior:'smooth', block:'start' }); $('library').classList.remove('open'); } });
 $('version-label').addEventListener('click', () => run(openHistory)());
-document.querySelectorAll('[data-display]').forEach(button => button.addEventListener('click', () => {
-  state.displayMode = button.dataset.display;
-  document.querySelectorAll('[data-display]').forEach(b => b.classList.toggle('on', b === button));
-  applyDisplayMode();
-}));
-if (typeof ResizeObserver === 'function') new ResizeObserver(() => buildMarginMarkers()).observe($('document-content'));
-window.addEventListener('resize', () => buildMarginMarkers());
 document.querySelectorAll('[data-filter]').forEach(b => b.addEventListener('click', () => { state.filter = b.dataset.filter; renderComments(); }));
 $('toggle-library').addEventListener('click', () => $('library').classList.toggle('open'));
 $('about-button').addEventListener('click', () => $('about-dialog').showModal());
