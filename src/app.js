@@ -284,13 +284,6 @@ async function redoVersion() {
   setTimeout(() => flashLine(firstChangeLine(diff, 'new')), 180);
   toast('已恢复刚才的修改');
 }
-function openHistory() {
-  requireDocument();
-  $('version-list').innerHTML = state.doc.versions.map(v => `<li class="${v.version === state.doc.latest ? 'current' : ''}">
-    <div class="version-main"><strong>v${v.version}</strong><span class="version-meta">${date(v.created)} · ${esc(v.author)}</span>${v.version === state.doc.latest ? '<span class="version-tag">当前</span>' : ''}${v.open_count ? `<span class="count-badge">${v.open_count}</span>` : ''}</div>
-  </li>`).join('');
-  $('history-dialog').showModal();
-}
 function openEditor() {
   requireDocument();
   if (state.version !== state.doc.latest) throw new Error(`请先切回当前版本 v${state.doc.latest} 再编辑`);
@@ -326,12 +319,12 @@ async function deleteDocument(ref, title) {
 }
 function openImport(mode) {
   if (mode === 'revision') requireDocument();
-  state.importMode = mode; state.importTarget = mode === 'revision' ? { id:state.doc.id, baseVersion:state.doc.latest } : null;
+  state.importMode = mode; state.importTarget = mode === 'revision' ? { id: state.doc.id } : null;
   state.files = []; state.sourceFile = null; $('import-form').reset(); $('file-input').value = ''; $('folder-input').value = '';
   $('file-picker-row').hidden = true; $('source-file').innerHTML = '';
-  $('import-heading').textContent = mode === 'revision' ? '上传文档新版本' : '导入 Markdown 文档';
-  $('import-description').textContent = mode === 'revision' ? '新版本将单独保存。旧版本的正文和批注会完整保留。' : '选择文件，或直接粘贴 Markdown 内容。';
-  $('import-submit').textContent = mode === 'revision' ? '保存为新版本' : '导入并开始评审';
+  $('import-heading').textContent = mode === 'revision' ? '上传为新文档' : '导入 Markdown 文档';
+  $('import-description').textContent = mode === 'revision' ? '上传后会生成新的文档编号，旧文档保留在左侧列表里，随时可以打开。' : '选择文件，或直接粘贴 Markdown 内容。';
+  $('import-submit').textContent = mode === 'revision' ? '上传并生成新文档' : '导入并开始评审';
   $('import-title').value = mode === 'revision' ? state.doc.title : '';
   $('import-title').disabled = mode === 'revision';
   $('import-file-info').textContent = '支持 .md / .markdown，最大 2 MB；图片总计最大 8 MB。';
@@ -380,7 +373,6 @@ $('upload-version').addEventListener('click', () => withUser(() => openImport('r
 $('edit-document').addEventListener('click', () => withUser(openEditor));
 $('undo-version').addEventListener('click', run(undoVersion));
 $('redo-version').addEventListener('click', run(redoVersion));
-$('history-button').addEventListener('click', run(openHistory));
 $('doc-id').addEventListener('click', run(async () => {
   const id = $('doc-id').dataset.id;
   if (!id) return;
@@ -419,8 +411,10 @@ $('dropzone').addEventListener('drop', run(e => receiveFiles(e.dataTransfer.file
 $('import-form').addEventListener('submit', run(async e => {
   e.preventDefault(); await busyForm(e.currentTarget, async () => {
     const body = await importBody(), target = state.importTarget;
-    const result = await api(target ? `/api/documents/${target.id}/revisions` : '/api/documents', { method:'POST', body: target ? { ...body, baseVersion:target.baseVersion } : body });
-    $('import-dialog').close(); setRedoStack([]); await loadLibrary(); await openDocument(result.id, result.version); toast(target ? '新版本已保存，旧版批注完整保留' : '文档已导入，可以开始评审了');
+    // 上传新版本＝新建一篇带新编号的文档，旧文档原样留在左侧历史里
+    const result = await api('/api/documents', { method:'POST', body: target ? { ...body, title: state.doc.title } : body });
+    $('import-dialog').close(); setRedoStack([]); await loadLibrary(); await openDocument(result.id, result.version);
+    toast(target ? `已上传为新文档 ${result.shortId}，旧文档保留在左侧` : '文档已导入，可以开始评审了');
   });
 }));
 $('document-search').addEventListener('input', renderLibrary);
@@ -432,7 +426,7 @@ $('document-list').addEventListener('click', run(async e => {
   const link = e.target.closest('[data-doc]'); if (link && !e.ctrlKey && !e.metaKey) { e.preventDefault(); $('library').classList.remove('open'); await openDocument(link.dataset.doc); }
 }));
 $('outline').addEventListener('click', e => { const link = e.target.closest('a'); if (link) { e.preventDefault(); $(link.hash.slice(1))?.scrollIntoView({ behavior:'smooth', block:'start' }); $('library').classList.remove('open'); } });
-$('version-label').addEventListener('click', () => run(openHistory)());
+$('version-label').addEventListener('click', () => run(openEditor)());
 document.querySelectorAll('[data-filter]').forEach(b => b.addEventListener('click', () => { state.filter = b.dataset.filter; renderComments(); }));
 $('toggle-library').addEventListener('click', () => $('library').classList.toggle('open'));
 $('about-button').addEventListener('click', () => $('about-dialog').showModal());

@@ -199,6 +199,24 @@ test('service API exposes diff and versions by short id', async () => {
   } finally { await app.close(); }
 });
 
+test('uploading the same content again creates an independent document', async () => {
+  const app = await launch(tempDir());
+  try {
+    const session = await request(app, '/api/session', 'POST', { name: '上传者' });
+    const cookie = session.headers.get('set-cookie').split(';')[0];
+    const first = await request(app, '/api/documents', 'POST', { filename: 'a.md', markdown: '# 同名\n\n内容\n' }, cookie);
+    const second = await request(app, '/api/documents', 'POST', { filename: 'a.md', markdown: '# 同名\n\n内容\n' }, cookie);
+    assert.notEqual(first.body.id, second.body.id);
+    assert.notEqual(first.body.shortId, second.body.shortId);
+    assert.equal((await request(app, '/api/documents')).body.length, 2);
+    // 删掉旧文档，新文档不受影响
+    assert.equal((await request(app, `/api/documents/${first.body.id}`, 'DELETE', undefined, cookie)).status, 200);
+    const left = await request(app, '/api/documents');
+    assert.equal(left.body.length, 1);
+    assert.equal(left.body[0].id, second.body.id);
+  } finally { await app.close(); }
+});
+
 test('editing a version carries images forward', async () => {
   const app = await launch(tempDir());
   try {
