@@ -522,7 +522,7 @@ $('comment-form').addEventListener('submit', run(async e => {
   e.preventDefault(); await busyForm(e.currentTarget, async () => {
     const pending = state.pending, editing = exportEditing;
     const result = editing ? await api(`/api/comments/${editing.id}`, { method:'PATCH', body:{ body:$('comment-body').value } }) : await api(`/api/documents/${pending.docId}/comments`, { method:'POST', body:{ body:$('comment-body').value, quote:pending.quote, selectors:pending.selectors, version:pending.version, sourceLine:pending.sourceLine } });
-    $('comment-dialog').close(); state.filter = editing?.status || 'pending'; await loadComments(); await loadLibrary(); focusComment(editing?.id || result.id, false); toast(editing ? '批注已更新' : '批注已发布，同事可以实时看到');
+    $('comment-dialog').close(); state.filter = 'all'; await loadComments(); await loadLibrary(); focusComment(editing?.id || result.id, false); toast(editing ? '批注已更新' : '批注已发布，同事可以实时看到');
   });
 }));
 $('comments').addEventListener('click', run(async e => {

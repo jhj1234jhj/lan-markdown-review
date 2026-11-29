@@ -125,3 +125,12 @@
 
 /* 品牌名过长时保持单行 */
 .brand-text{white-space:nowrap;font-size:16px;line-height:1.25}
+
+/* 批注区更紧凑：收窄右侧栏与卡片留白 */
+.review-layout{grid-template-columns:minmax(0,1fr) 320px}
+.comments{padding:14px 12px}
+.comment-card{padding:12px;margin-bottom:10px;border-radius:8px}
+.comment-body{line-height:1.7;margin:7px 0}
+.comment-actions{gap:8px;margin-top:8px}
+@media(min-width:1700px){.review-layout{grid-template-columns:minmax(0,1fr) 344px}.comments{padding:16px 14px}}
+@media(max-width:1180px){.review-layout{grid-template-columns:minmax(0,1fr) 292px}}
