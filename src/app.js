@@ -310,7 +310,7 @@ function openEditor() {
   if (state.version !== state.doc.latest) throw new Error(`请先切回当前版本 v${state.doc.latest} 再编辑`);
   const source = $('edit-source');
   source.value = state.doc.revision.markdown;
-  editDirty = false;
+  editOriginal = source.value;
   const label = $('edit-label');
   label.textContent = state.doc.title;
   label.title = state.doc.title;
@@ -318,7 +318,7 @@ function openEditor() {
   renderEditPreview();
   requestAnimationFrame(() => { source.focus(); source.setSelectionRange(0, 0); });
 }
-let editTimer = null, editDirty = false, syncingScroll = false;
+let editTimer = null, editOriginal = '', syncingScroll = false;
 function setEditMode(on) {
   state.editing = on;
   const shell = document.querySelector('.app-shell');
@@ -364,6 +364,8 @@ function syncScroll(from, to) {
 async function saveEdit() {
   requireDocument();
   const markdown = $('edit-source').value;
+  // 没有改动就直接退出，不报错也不生成新版本
+  if (markdown === editOriginal) { toast('没有修改'); exitEditMode(); return; }
   if (!markdown.trim()) throw new Error('正文不能为空');
   const result = await api(`/api/documents/${state.doc.id}/revisions`, {
     method: 'POST',
@@ -467,7 +469,6 @@ $('doc-id').addEventListener('click', run(async () => {
   }
 }));
 $('edit-source').addEventListener('input', () => {
-  editDirty = true;
   clearTimeout(editTimer);
   editTimer = setTimeout(run(async () => {
     await renderEditPreview();
@@ -480,7 +481,7 @@ $('edit-save').addEventListener('click', run(saveEdit));
 $('edit-toggle-library').addEventListener('click', () => toggleEditPanel('library'));
 $('edit-toggle-comments').addEventListener('click', () => toggleEditPanel('comments'));
 $('edit-cancel').addEventListener('click', () => {
-  if (editDirty && !window.confirm('放弃本次编辑？')) return;
+  if ($('edit-source').value !== editOriginal && !window.confirm('放弃本次编辑？')) return;
   exitEditMode();
 });
 $('file-input').addEventListener('change', run(e => receiveFiles(e.target.files)));
