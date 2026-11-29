@@ -99,3 +99,11 @@
 .doc-id:hover{background:#e9edf6;color:#3f4b60}
 .toolbar .breadcrumb{flex:1 1 0;min-width:0}
 .toolbar .breadcrumb span{white-space:nowrap}
+
+/* 编辑模式下收起/展开两侧面板 */
+.edit-toggle{border:1px solid #dce2ed;background:#fff;color:#5f6b80;border-radius:7px;font-size:12px;padding:5px 9px;white-space:nowrap}
+.edit-toggle:hover{background:#f5f7fb}
+.edit-toggle[aria-pressed="true"]{background:#efeefe;color:#4f46e5;border-color:#d8d2ff;font-weight:600}
+.app-shell.edit-hide-library .library{display:none}
+.app-shell.edit-hide-comments .review-pane{display:none}
+.app-shell.edit-hide-comments .review-layout{grid-template-columns:minmax(0,1fr)}

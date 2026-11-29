@@ -301,10 +301,28 @@ function openEditor() {
 let editTimer = null, editDirty = false, syncingScroll = false;
 function setEditMode(on) {
   state.editing = on;
+  const shell = document.querySelector('.app-shell');
   document.querySelector('.reading-pane').classList.toggle('edit-mode', on);
   $('edit-toolbar').hidden = !on;
   $('edit-split').hidden = !on;
+  if (on) {
+    // 编辑时默认收起两侧，把宽度让给分栏；需要时用工具条按钮展开
+    shell.classList.add('edit-hide-library', 'edit-hide-comments');
+    $('edit-toggle-library').setAttribute('aria-pressed', 'false');
+    $('edit-toggle-comments').setAttribute('aria-pressed', 'false');
+  } else {
+    shell.classList.remove('edit-hide-library', 'edit-hide-comments');
+    $('edit-toggle-library').setAttribute('aria-pressed', 'false');
+    $('edit-toggle-comments').setAttribute('aria-pressed', 'false');
+  }
   updateVersionButtons();
+}
+function toggleEditPanel(name) {
+  const shell = document.querySelector('.app-shell');
+  const hiddenClass = `edit-hide-${name}`;
+  const shown = shell.classList.contains(hiddenClass);
+  shell.classList.toggle(hiddenClass, !shown);
+  $(`edit-toggle-${name}`).setAttribute('aria-pressed', String(shown));
 }
 function exitEditMode() {
   clearTimeout(editTimer);
@@ -439,6 +457,8 @@ $('edit-source').addEventListener('input', () => {
 $('edit-source').addEventListener('scroll', () => syncScroll($('edit-source'), previewPane()));
 previewPane().addEventListener('scroll', () => syncScroll(previewPane(), $('edit-source')));
 $('edit-save').addEventListener('click', run(saveEdit));
+$('edit-toggle-library').addEventListener('click', () => toggleEditPanel('library'));
+$('edit-toggle-comments').addEventListener('click', () => toggleEditPanel('comments'));
 $('edit-cancel').addEventListener('click', () => {
   if (editDirty && !window.confirm('放弃本次编辑？')) return;
   exitEditMode();
