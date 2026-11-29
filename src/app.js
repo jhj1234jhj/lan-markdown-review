@@ -2,7 +2,7 @@ import { renderDocument, escapeHTML as esc } from './render.js';
 import { describeSelection, anchorComment } from './anchoring.js';
 
 const $ = id => document.getElementById(id);
-const state = { user: null, documents: [], doc: null, version: null, comments: [], filter: 'pending', selected: null, ranges: new Map(), addresses: [], stream: null, pending: null, importMode: 'new', files: [], sourceFile: null, loading: 0, replies: new Set(), editing: false, anchorsDirty: true };
+const state = { user: null, documents: [], doc: null, version: null, comments: [], filter: 'all', selected: null, ranges: new Map(), addresses: [], stream: null, pending: null, importMode: 'new', files: [], sourceFile: null, loading: 0, replies: new Set(), editing: false, anchorsDirty: true };
 let toastTimer, onIdentity, exportEditing = null;
 const date = value => new Date(value).toLocaleString('zh-CN', { month:'2-digit',day:'2-digit',hour:'2-digit',minute:'2-digit',hour12:false });
 const shortDate = value => new Date(value).toLocaleDateString('zh-CN', { month:'long',day:'numeric' });
@@ -159,11 +159,7 @@ function renderComments() {
   const active = document.activeElement?.closest('.reply-form');
   const focus = active ? { id: active.dataset.id, start: document.activeElement.selectionStart, end: document.activeElement.selectionEnd } : null;
   const scroll = $('comments').scrollTop;
-  const counts = { pending: 0, agreed: 0, rejected: 0 };
-  for (const c of state.comments) if (counts[c.status] !== undefined) counts[c.status] += 1;
-  $('pending-count').textContent = counts.pending;
-  $('agreed-count').textContent = counts.agreed;
-  $('rejected-count').textContent = counts.rejected;
+  $('filter-total').textContent = state.comments.length;
   $('comment-total').textContent = state.comments.length;
   document.querySelectorAll('[data-filter]').forEach(b => b.classList.toggle('active', b.dataset.filter === state.filter));
   const comments = state.comments.filter(c => state.filter === 'all' || c.status === state.filter);
