@@ -6,6 +6,7 @@
     review.py submit 方案.md --token $REVIEW_TOKEN
     review.py latest  r7k2m9qd --out 最新稿.md
     review.py comments r7k2m9qd
+    review.py fetch    r7k2m9qd --out ./review
     review.py diff r7k2m9qd --from 1 --to 3
     review.py list --account hjh --since 2026-11-01
 
@@ -185,6 +186,50 @@ def cmd_comments(args):
             print(f"   ↳ {reply['author']}：{reply['body']}")
 
 
+def cmd_fetch(args):
+    document, _ = request(args.base, "GET", f"/api/service/documents/{urllib.parse.quote(args.ref)}?include=all")
+    if args.json:
+        print(json.dumps(document, ensure_ascii=False, indent=2))
+        return
+    out_dir = Path(args.out).expanduser() if args.out else Path(f"review-{document['shortId']}")
+    out_dir.mkdir(parents=True, exist_ok=True)
+    stem = document["shortId"]
+    (out_dir / f"{stem}-document.md").write_text(document.get("content", ""), encoding="utf-8")
+
+    changes = document.get("changes") or []
+    diff_lines = [f"# {document['title']} · 修改记录", ""]
+    for change in changes:
+        diff_lines.append(f"### v{change['from']} → v{change['to']} · {change['author']} · {change['created']}")
+        diff_lines.append(f"+{change['added']} 行 / −{change['removed']} 行")
+        for op in change["ops"]:
+            if op["type"] == "equal":
+                continue
+            mark = "+" if op["type"] == "insert" else "-"
+            for line in op["lines"]:
+                diff_lines.append(f"{mark} {line}")
+        diff_lines.append("")
+    (out_dir / f"{stem}-changes.diff").write_text("\n".join(diff_lines), encoding="utf-8")
+
+    comments = document.get("comments") or []
+    labels = {"pending": "未批注", "agreed": "同意", "rejected": "拒绝"}
+    lines = [f"# {document['title']} · 意见", "", f"- 短 id：{stem}", f"- 版本：v{document['version']}", f"- 意见数：{len(comments)}", ""]
+    for index, comment in enumerate(comments, 1):
+        lines.append(f"## {index}. [{labels.get(comment['status'], comment['status'])}] {comment['author']}")
+        quote = (comment.get("quote") or "").replace("\n", " ")
+        if quote:
+            lines.append(f"> {quote}")
+        lines.extend(["", comment["body"]])
+        for reply in comment.get("replies", []):
+            lines.extend(["", f"**{reply['author']}**：{reply['body']}"])
+        lines.append("")
+    (out_dir / f"{stem}-comments.md").write_text("\n".join(lines), encoding="utf-8")
+    (out_dir / f"{stem}-bundle.json").write_text(json.dumps(document, ensure_ascii=False, indent=2), encoding="utf-8")
+
+    print(f"已取回全部信息，保存到 {out_dir.resolve()}")
+    for name in sorted(path.name for path in out_dir.iterdir()):
+        print(f"  {name}")
+
+
 def cmd_diff(args):
     params = {}
     if args.from_version:
@@ -272,6 +317,11 @@ def main():
     comments.add_argument("ref", help="短 id 或完整 id")
     comments.add_argument("--version", type=int, help="指定版本，默认最新")
     comments.set_defaults(func=cmd_comments)
+
+    fetch = sub.add_parser("fetch", parents=[common], help="一键取回正文、意见、版本与修改记录")
+    fetch.add_argument("ref", help="短 id 或完整 id")
+    fetch.add_argument("--out", help="输出目录，默认 ./review-<短 id>")
+    fetch.set_defaults(func=cmd_fetch)
 
     diff = sub.add_parser("diff", parents=[common], help="查看两个版本之间的修改记录")
     diff.add_argument("ref", help="短 id 或完整 id")

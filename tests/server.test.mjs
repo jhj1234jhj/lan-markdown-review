@@ -307,6 +307,31 @@ test('performance smoke: 300-document list and 200-thread conversation stay resp
   } finally { await app.close(); }
 });
 
+test('service API returns everything with include=all', async () => {
+  const app = await launch(tempDir());
+  try {
+    const reg = await request(app, '/api/accounts', 'POST', { account: 'bundle', name: 'Bundle' });
+    const auth = { Authorization: `Bearer ${reg.body.token}` };
+    const created = await request(app, '/api/service/documents', 'POST', { filename: 'b.md', markdown: '# B\n\n第一行。\n' }, undefined, auth);
+    const short = created.body.shortId;
+    await request(app, `/api/service/documents/${short}/revisions`, 'POST', { baseVersion: 1, markdown: '# B\n\n第二行。\n' }, undefined, auth);
+
+    const session = await request(app, '/api/session', 'POST', { name: '评论者' });
+    const cookie = session.headers.get('set-cookie').split(';')[0];
+    await request(app, `/api/documents/${created.body.id}/comments`, 'POST', { version: 2, body: '补充意见', quote: '第二行。', selectors: [{ type: 'TextQuoteSelector', exact: '第二行。' }], sourceLine: 3 }, cookie);
+
+    const bundle = await request(app, `/api/service/documents/${short}?include=all`);
+    assert.equal(bundle.status, 200);
+    assert.match(bundle.body.content, /第二行/);
+    assert.equal(bundle.body.changes.length, 1);
+    assert.equal(bundle.body.changes[0].from, 1);
+    assert.equal(bundle.body.versions.length, 2);
+    assert.equal(bundle.body.comments.length, 1);
+    assert.equal(bundle.body.comments[0].body, '补充意见');
+    assert.ok(Array.isArray(bundle.body.assets));
+  } finally { await app.close(); }
+});
+
 test('editing a version carries images forward', async () => {
   const app = await launch(tempDir());
   try {

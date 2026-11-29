@@ -156,6 +156,7 @@ curl -s -X POST http://127.0.0.1:6767/api/accounts \
 | POST | `/api/service/documents` | 提交文档，body 同导入；返回 `{id, shortId, version, url}` |
 | GET | `/api/service/documents?account=&since=&until=&limit=` | 列表，按账号 / 时间过滤 |
 | GET | `/api/service/documents/:ref?include=content,comments&v=` | `ref` 可为短 id 或 UUID；`include` 选正文、选意见，或都选 |
+| GET | `/api/service/documents/:ref?include=all` | **一次取回全部**：正文、版本列表、逐版修改记录、意见与图片清单 |
 | GET | `/api/service/documents/:ref/diff?from=&to=` | 修改记录：两个版本的逐行差异 |
 | POST | `/api/service/documents/:ref/revisions` | 上传新版本，仅文档所有者 |
 
@@ -164,6 +165,8 @@ curl -s -X POST http://127.0.0.1:6767/api/accounts \
 curl -s "http://127.0.0.1:6767/api/service/documents/r7k2m9qd?include=comments"
 # 最新稿 + 意见一起取
 curl -s "http://127.0.0.1:6767/api/service/documents/r7k2m9qd?include=content,comments"
+# 一条请求拿全部（正文 + 版本 + 修改记录 + 意见 + 图片清单）
+curl -s "http://127.0.0.1:6767/api/service/documents/r7k2m9qd?include=all"
 ```
 
 短 id 是 8 位、去掉了容易看错的 `0/1/i/l/o`；`/d/r7k2m9qd` 和 `/d/<uuid>` 打开的是同一篇文档。
@@ -180,9 +183,23 @@ export REVIEW_TOKEN=…                                            # Windows: se
 python client/review.py submit 方案.md                           # 正文引用的本地图片会自动带上
 python client/review.py latest r7k2m9qd --out 最新稿.md
 python client/review.py comments r7k2m9qd
+python client/review.py fetch   r7k2m9qd                        # 一次取回全部，默认写到 ./review-<短id>/
+python client/review.py fetch   r7k2m9qd --out ./评审材料
 python client/review.py diff r7k2m9qd --from 1 --to 3
 python client/review.py list --account alice --since 2026-11-01
 ```
+
+`fetch` 一次调用 `include=all`，输出四个文件：
+
+```
+review-<短id>/
+  <短id>-document.md     # 当前正文
+  <短id>-changes.diff    # 逐版修改记录（- / + 行）
+  <短id>-comments.md     # 意见与回复
+  <短id>-bundle.json     # 完整 JSON（正文、版本、修改记录、意见、图片清单）
+```
+
+默认目录是**当前工作目录**下的 `review-<短id>/`，用 `--out` 指定别的路径；`--json` 则只把完整 JSON 打印到终端。`latest --out` 写到指定文件，不传 `--out` 就打印到终端。
 
 服务地址默认 `http://127.0.0.1:6767`，用 `--base` 或环境变量 `REVIEW_BASE` 改；`--json` 输出原始结构，方便再接管道。
 
@@ -197,7 +214,7 @@ python client/review.py list --account alice --since 2026-11-01
 | 账号 | 2–40 位小写字母/数字/`._-`；token 只存哈希，换发后旧 token 立即失效 |
 | 编辑 | 只能在最新版本上编辑，保存即生成新版本；已保存的版本不可覆盖 |
 
-另外：单实例部署（SQLite + 进程内 SSE，不支持多机共享）；批注不跨版本；没有删除文档 / 批注的接口。
+另外：单实例部署（SQLite + 进程内 SSE，不支持多机共享）；批注不跨版本；没有删除单条批注的接口。
 
 ## 测试与验收
 

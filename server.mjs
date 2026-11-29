@@ -212,20 +212,38 @@ export function createApp({ dataDir = process.env.REVIEW_DATA_DIR || join(ROOT, 
     WHERE (? IS NULL OR d.owner_id IN (SELECT id FROM users WHERE account=? OR name=?) OR d.id IN (SELECT doc_id FROM revisions WHERE author=?))
       AND (? IS NULL OR d.updated>=?) AND (? IS NULL OR d.updated<=?)
     ORDER BY d.updated DESC LIMIT ?`).all(owner, owner, owner, owner, since, since, until, until, limit);
+  const documentChanges = (id, upto) => {
+    const rows = stmt('SELECT version, markdown, author, created FROM revisions WHERE doc_id=? AND version<=? ORDER BY version').all(id, upto);
+    const changes = [];
+    for (let i = 1; i < rows.length; i += 1) {
+      const ops = lineDiff(rows[i - 1].markdown, rows[i].markdown);
+      changes.push({
+        from: rows[i - 1].version, to: rows[i].version,
+        author: rows[i].author, created: rows[i].created,
+        added: ops.reduce((sum, op) => sum + (op.type === 'insert' ? op.lines.length : 0), 0),
+        removed: ops.reduce((sum, op) => sum + (op.type === 'delete' ? op.lines.length : 0), 0),
+        ops,
+      });
+    }
+    return changes;
+  };
   const serviceDocument = (ref, { version = null, include = [] } = {}) => {
     const doc = docById(ref);
     const v = version ?? doc.latest;
     const rev = revision(doc.id, v);
     const owner = ownerOf(doc);
+    const wanted = include.includes('all') ? ['content', 'comments', 'versions', 'changes', 'assets'] : include;
     const result = {
       id: doc.id, shortId: doc.short_id, url: `/d/${doc.short_id}`,
       title: doc.title, filename: doc.filename, latest: doc.latest, version: v,
       created: doc.created, updated: doc.updated, hash: rev.hash, sourcePath: rev.source_path,
       owner: { account: owner?.account ?? null, name: owner?.name ?? rev.author },
     };
-    if (include.includes('content')) result.content = rev.markdown;
-    if (include.includes('comments')) result.comments = threads(doc.id, v);
-    if (include.includes('versions')) result.versions = stmt('SELECT version, created, author, hash FROM revisions WHERE doc_id=? ORDER BY version DESC').all(doc.id);
+    if (wanted.includes('content')) result.content = rev.markdown;
+    if (wanted.includes('comments')) result.comments = threads(doc.id, v);
+    if (wanted.includes('versions')) result.versions = stmt('SELECT version, created, author, hash FROM revisions WHERE doc_id=? ORDER BY version DESC').all(doc.id);
+    if (wanted.includes('changes')) result.changes = documentChanges(doc.id, v);
+    if (wanted.includes('assets')) result.assets = stmt('SELECT path, mime, length(bytes) AS bytes FROM assets WHERE doc_id=? AND version=? ORDER BY path').all(doc.id, v);
     return result;
   };
   if (seed && !stmt('SELECT id FROM documents LIMIT 1').get()) createDocument({ filename: '开始使用.md', markdown: STARTER }, 'AI for Design');
@@ -525,18 +543,7 @@ export function createApp({ dataDir = process.env.REVIEW_DATA_DIR || join(ROOT, 
           const statusFilter = url.searchParams.get('status');
           const rev = revision(id, version), list = threads(id, version, statusFilter === 'pending' || statusFilter === 'open');
           // 导出时带上正文和逐版修改记录，方便直接交给 AI 做下一轮修改。
-          const changes = [];
-          const versionRows = stmt('SELECT version, markdown, author, created FROM revisions WHERE doc_id=? AND version<=? ORDER BY version').all(id, version);
-          for (let i = 1; i < versionRows.length; i += 1) {
-            const ops = lineDiff(versionRows[i - 1].markdown, versionRows[i].markdown);
-            changes.push({
-              from: versionRows[i - 1].version, to: versionRows[i].version,
-              author: versionRows[i].author, created: versionRows[i].created,
-              added: ops.reduce((sum, op) => sum + (op.type === 'insert' ? op.lines.length : 0), 0),
-              removed: ops.reduce((sum, op) => sum + (op.type === 'delete' ? op.lines.length : 0), 0),
-              ops,
-            });
-          }
+          const changes = documentChanges(id, version);
           const exportedAt = now();
           if (url.searchParams.get('format') === 'json') return download(res, JSON.stringify({
             schema: 'lan-review/2',
