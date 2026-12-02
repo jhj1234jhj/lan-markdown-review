@@ -6,7 +6,7 @@
     review.py submit 方案.md --token $REVIEW_TOKEN
     review.py latest  r7k2m9qd --out 最新稿.md
     review.py comments r7k2m9qd
-    review.py fetch    r7k2m9qd --out ./review
+    review.py fetch    r7k2m9qd --out ./评审汇总.md
     review.py diff r7k2m9qd --from 1 --to 3
     review.py list --account hjh --since 2026-11-01
 
@@ -148,12 +148,6 @@ def cmd_submit(args):
     print(f"评审地址：{args.base}{created['url']}")
 
 
-def resolve_out_dir(args_out, fallback):
-    """输出目录优先级：--out > REVIEW_OUT_DIR > 默认目录。"""
-    target = args_out or os.environ.get(OUT_ENV) or fallback
-    return Path(target).expanduser()
-
-
 def cmd_latest(args):
     query = "?include=content" + (f"&v={args.version}" if args.version else "")
     document, _ = request(args.base, "GET", f"/api/service/documents/{urllib.parse.quote(args.ref)}{query}")
@@ -198,47 +192,28 @@ def cmd_comments(args):
 
 
 def cmd_fetch(args):
-    document, _ = request(args.base, "GET", f"/api/service/documents/{urllib.parse.quote(args.ref)}?include=all")
+    meta, _ = request(args.base, "GET", f"/api/service/documents/{urllib.parse.quote(args.ref)}")
+    version = args.version or meta["version"]
+    document_id = urllib.parse.quote(meta["id"])
     if args.json:
-        print(json.dumps(document, ensure_ascii=False, indent=2))
+        data, _ = request(args.base, "GET", f"/api/documents/{document_id}/export?format=json&v={version}")
+        print(json.dumps(data, ensure_ascii=False, indent=2))
         return
-    out_dir = resolve_out_dir(args.out, f"review-{document['shortId']}")
-    out_dir.mkdir(parents=True, exist_ok=True)
-    stem = document["shortId"]
-    (out_dir / f"{stem}-document.md").write_text(document.get("content", ""), encoding="utf-8")
-
-    changes = document.get("changes") or []
-    diff_lines = [f"# {document['title']} · 修改记录", ""]
-    for change in changes:
-        diff_lines.append(f"### v{change['from']} → v{change['to']} · {change['author']} · {change['created']}")
-        diff_lines.append(f"+{change['added']} 行 / −{change['removed']} 行")
-        for op in change["ops"]:
-            if op["type"] == "equal":
-                continue
-            mark = "+" if op["type"] == "insert" else "-"
-            for line in op["lines"]:
-                diff_lines.append(f"{mark} {line}")
-        diff_lines.append("")
-    (out_dir / f"{stem}-changes.diff").write_text("\n".join(diff_lines), encoding="utf-8")
-
-    comments = document.get("comments") or []
-    labels = {"pending": "未批注", "agreed": "同意", "rejected": "拒绝"}
-    lines = [f"# {document['title']} · 意见", "", f"- 短 id：{stem}", f"- 版本：v{document['version']}", f"- 意见数：{len(comments)}", ""]
-    for index, comment in enumerate(comments, 1):
-        lines.append(f"## {index}. [{labels.get(comment['status'], comment['status'])}] {comment['author']}")
-        quote = (comment.get("quote") or "").replace("\n", " ")
-        if quote:
-            lines.append(f"> {quote}")
-        lines.extend(["", comment["body"]])
-        for reply in comment.get("replies", []):
-            lines.extend(["", f"**{reply['author']}**：{reply['body']}"])
-        lines.append("")
-    (out_dir / f"{stem}-comments.md").write_text("\n".join(lines), encoding="utf-8")
-    (out_dir / f"{stem}-bundle.json").write_text(json.dumps(document, ensure_ascii=False, indent=2), encoding="utf-8")
-
-    print(f"已取回全部信息，保存到 {out_dir.resolve()}")
-    for name in sorted(path.name for path in out_dir.iterdir()):
-        print(f"  {name}")
+    payload, _ = request(args.base, "GET", f"/api/documents/{document_id}/export?format=md&v={version}", raw=True)
+    target = args.out or os.environ.get("REVIEW_OUT_DIR")
+    if target:
+        path = Path(target).expanduser()
+        if path.suffix.lower() in (".md", ".markdown"):
+            out_file = path
+            out_file.parent.mkdir(parents=True, exist_ok=True)
+        else:
+            path.mkdir(parents=True, exist_ok=True)
+            out_file = path / f"{meta['shortId']}-review.md"
+    else:
+        out_file = Path(f"{meta['shortId']}-review.md")
+    out_file.write_bytes(payload)
+    print(f"已取回：{out_file.resolve()}")
+    print("  内容：正文 + 修改记录 + 全部意见（含引用上下文）")
 
 
 def cmd_diff(args):
@@ -329,9 +304,10 @@ def main():
     comments.add_argument("--version", type=int, help="指定版本，默认最新")
     comments.set_defaults(func=cmd_comments)
 
-    fetch = sub.add_parser("fetch", parents=[common], help="一键取回正文、意见、版本与修改记录")
+    fetch = sub.add_parser("fetch", parents=[common], help="一次取回正文、修改记录与全部意见（单个 Markdown）")
     fetch.add_argument("ref", help="短 id 或完整 id")
-    fetch.add_argument("--out", help="输出目录；默认读 REVIEW_OUT_DIR，否则 ./review-<短 id>")
+    fetch.add_argument("--version", type=int, help="指定版本，默认最新")
+    fetch.add_argument("--out", help="输出文件或目录；目录则写 <短id>-review.md，默认当前目录")
     fetch.set_defaults(func=cmd_fetch)
 
     diff = sub.add_parser("diff", parents=[common], help="查看两个版本之间的修改记录")

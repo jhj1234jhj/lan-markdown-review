@@ -183,23 +183,25 @@ export REVIEW_TOKEN=…                                            # Windows: se
 python client/review.py submit 方案.md                           # 正文引用的本地图片会自动带上
 python client/review.py latest r7k2m9qd --out 最新稿.md
 python client/review.py comments r7k2m9qd
-python client/review.py fetch   r7k2m9qd                        # 一次取回全部，默认写到 ./review-<短id>/
-python client/review.py fetch   r7k2m9qd --out ./评审材料
+python client/review.py fetch   r7k2m9qd                        # 一次取回，默认 ./<短id>-review.md
+python client/review.py fetch   r7k2m9qd --out ./评审汇总.md
+python client/review.py fetch   r7k2m9qd --out D:\output\review  # 目录则写 <短id>-review.md
 python client/review.py diff r7k2m9qd --from 1 --to 3
 python client/review.py list --account alice --since 2026-11-01
 ```
 
-`fetch` 一次调用 `include=all`，输出四个文件：
+`fetch` 只生成**一个 Markdown 文件**，包含三块内容：
 
 ```
-review-<短id>/
-  <短id>-document.md     # 当前正文
-  <短id>-changes.diff    # 逐版修改记录（- / + 行）
-  <短id>-comments.md     # 意见与回复
-  <短id>-bundle.json     # 完整 JSON（正文、版本、修改记录、意见、图片清单）
+<短id>-review.md
+  ## 当前正文        # 完整 Markdown
+  ## 文档修改        # 逐版 +/- 行
+  ## 评审意见        # 全部意见 + 引用上下文 + 「批注：」「回复：」
 ```
 
-默认目录是**当前工作目录**下的 `review-<短id>/`；用 `--out` 指定别的路径（支持绝对路径，例如 `--out D:\output\review`），也可以在环境里统一设置 `REVIEW_OUT_DIR` 作为输出工作目录。优先级：`--out` > `REVIEW_OUT_DIR` > `./review-<短id>`。`latest` 同样会写进 `REVIEW_OUT_DIR` 下；`--json` 则只把完整 JSON 打印到终端。
+`--json` 可改成打印完整 JSON（正文、版本、diff、意见、图片清单）。
+
+输出路径：`--out` 是文件（以 `.md` 结尾）就写到该文件；是目录就写 `<目录>/<短id>-review.md`；不传则写当前目录的 `<短id>-review.md`，也可以用 `REVIEW_OUT_DIR` 指定默认目录。
 
 服务地址默认 `http://127.0.0.1:6767`，用 `--base` 或环境变量 `REVIEW_BASE` 改；`--json` 输出原始结构，方便再接管道。
 
