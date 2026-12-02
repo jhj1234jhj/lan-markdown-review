@@ -434,7 +434,7 @@ async function importBody() {
 }
 function updateExportLinks() {
   requireDocument();
-  const base = `/api/documents/${state.doc.id}/export?v=${state.version}&status=${$('export-scope').value}`;
+  const base = `/api/documents/${state.doc.id}/export?v=${state.version}`;
   $('export-markdown').href = `${base}&format=md`; $('export-json').href = `${base}&format=json`;
 }
 
@@ -565,7 +565,6 @@ $('copy-share').addEventListener('click', run(async () => {
   toast('链接已复制');
 }));
 $('export-button').addEventListener('click', run(() => { updateExportLinks(); $('export-dialog').showModal(); }));
-$('export-scope').addEventListener('change', updateExportLinks);
 window.addEventListener('popstate', run(() => { const match = location.pathname.match(/^\/d\/([0-9a-z-]{8,64})$/i); if (match) return openDocument(match[1], Number(new URLSearchParams(location.search).get('v')) || undefined, { replace:true }); }));
 window.addEventListener('online', () => state.doc && run(loadComments)());
 document.addEventListener('visibilitychange', () => { if (!document.hidden && state.doc) run(async () => { await loadLibrary(); await loadComments(); })(); });

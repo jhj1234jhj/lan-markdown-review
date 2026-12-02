@@ -35,7 +35,11 @@ test('two reviewers, live notifications, replies, exports, revision isolation an
     let exported = await request(app,`/api/documents/${id}/export?v=1&format=md`); assert.match(exported.body,/同意，我来补充/); assert.match(exported.body,/同意/);
     assert.match(exported.body, /## 当前正文/);
     assert.match(exported.body, /这一段需要讨论。/);
+    assert.match(exported.body, /上下文（原文第 \d+ 行）/);
+    assert.match(exported.body, /【这一段需要讨论。】/);
     assert.match(exported.body, /首个版本，暂无修改记录/);
+    const exportContext = await request(app,`/api/documents/${id}/export?v=1&format=json`);
+    assert.ok(exportContext.body.comments[0].context.before.length > 0);
     assert.equal((await request(app,`/api/comments/${cid}`,'PATCH',{status:'rejected'},b)).status,200);
     assert.equal((await request(app,`/api/documents/${id}/export?v=1&format=json`)).body.comments[0].status,'rejected');
     assert.equal((await request(app,`/api/comments/${cid}`,'PATCH',{status:'pending'},b)).status,200);

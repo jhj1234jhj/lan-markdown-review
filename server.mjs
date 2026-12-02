@@ -227,6 +227,35 @@ export function createApp({ dataDir = process.env.REVIEW_DATA_DIR || join(ROOT, 
     }
     return changes;
   };
+  const quoteContext = (markdown, comment) => {
+    const quote = comment.quote || '';
+    if (!quote) return null;
+    const occurrences = [];
+    let index = markdown.indexOf(quote), from = 0;
+    while (index !== -1 && occurrences.length < 50) { occurrences.push(index); from = index + 1; index = markdown.indexOf(quote, from); }
+    const lineOf = position => markdown.slice(0, position).split('\n').length;
+    if (occurrences.length) {
+      let position = occurrences[0];
+      if (comment.source_line && occurrences.length > 1) {
+        position = occurrences
+          .map(item => ({ item, line: lineOf(item) }))
+          .sort((a, b) => Math.abs(a.line - comment.source_line) - Math.abs(b.line - comment.source_line))[0].item;
+      }
+      return {
+        before: markdown.slice(Math.max(0, position - 100), position).replace(/\s+/g, ' '),
+        after: markdown.slice(position + quote.length, position + quote.length + 100).replace(/\s+/g, ' '),
+        line: lineOf(position),
+      };
+    }
+    // 正文里找不到（例如引用的文字被改过），退回选择器里保存的前后缀。
+    let prefix = '', suffix = '';
+    try {
+      const selector = JSON.parse(comment.selectors).find(item => item.type === 'TextQuoteSelector');
+      prefix = selector?.prefix || ''; suffix = selector?.suffix || '';
+    } catch { /* 选择器损坏时忽略 */ }
+    if (!prefix && !suffix) return null;
+    return { before: prefix.replace(/\s+/g, ' ').slice(-100), after: suffix.replace(/\s+/g, ' ').slice(0, 100), line: comment.source_line || null };
+  };
   const serviceDocument = (ref, { version = null, include = [] } = {}) => {
     const doc = docById(ref);
     const v = version ?? doc.latest;
@@ -550,7 +579,7 @@ export function createApp({ dataDir = process.env.REVIEW_DATA_DIR || join(ROOT, 
             document: { id, title: doc.title, filename: doc.filename, version, sha256: rev.hash, sourcePath: rev.source_path, markdown: rev.markdown },
             changes,
             exportedAt,
-            comments: list.map(c => ({ ...c, target: { source: `urn:lan-review:${id}:v${version}`, selector: c.selectors } })),
+            comments: list.map(c => ({ ...c, context: quoteContext(rev.markdown, c), target: { source: `urn:lan-review:${id}:v${version}`, selector: c.selectors } })),
           }, null, 2), `${doc.title}-v${version}-评审意见.json`, 'application/json; charset=utf-8');
           const fence = (rev.markdown.match(/`{3,}/g) || []).reduce((max, run) => Math.max(max, run.length + 1), 3);
           const fenceText = '`'.repeat(fence);
@@ -580,7 +609,19 @@ export function createApp({ dataDir = process.env.REVIEW_DATA_DIR || join(ROOT, 
             lines.push('```', '');
           }
           lines.push('## 评审意见', '');
-          for (const [i, c] of list.entries()) { const label = { pending: '未批注', agreed: '同意', rejected: '拒绝' }[c.status] || c.status; lines.push(`## ${i + 1}. ${label} · ${c.author}`, '', `批注 ID：${c.id}`, `创建时间：${c.created}`, ...(c.source_line ? [`源文件参考行：${c.source_line}（段落起始行）`] : []), '', ...(c.quote ? c.quote.split('\n').map(l => `> ${l}`) : ['> 整体建议']), '', c.body, ''); for (const r of c.replies) lines.push(`**${r.author}** · ${r.created}`, '', r.body, ''); }
+          for (const [i, c] of list.entries()) {
+            const label = { pending: '未批注', agreed: '同意', rejected: '拒绝' }[c.status] || c.status;
+            const context = quoteContext(rev.markdown, c);
+            lines.push(`## ${i + 1}. ${label} · ${c.author}`, '', `批注 ID：${c.id}`, `创建时间：${c.created}`, ...(c.source_line ? [`源文件参考行：${c.source_line}（段落起始行）`] : []), '');
+            if (c.quote) {
+              lines.push('引用原文：', '', ...c.quote.split('\n').map(line => `> ${line}`), '');
+              if (context) lines.push(`上下文（原文第 ${context.line} 行）：`, '', `> …${context.before}【${c.quote.replace(/\n/g, ' ')}】${context.after}…`, '');
+            } else {
+              lines.push('> 整体建议', '');
+            }
+            lines.push(c.body, '');
+            for (const r of c.replies) lines.push(`**${r.author}** · ${r.created}`, '', r.body, '');
+          }
           return download(res, lines.join('\n'), `${doc.title}-v${version}-评审意见.md`, 'text/markdown; charset=utf-8');
         }
       }
