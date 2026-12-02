@@ -250,7 +250,8 @@ export function createApp({ dataDir = process.env.REVIEW_DATA_DIR || join(ROOT, 
     // 正文里找不到（例如引用的文字被改过），退回选择器里保存的前后缀。
     let prefix = '', suffix = '';
     try {
-      const selector = JSON.parse(comment.selectors).find(item => item.type === 'TextQuoteSelector');
+      const selectors = typeof comment.selectors === 'string' ? JSON.parse(comment.selectors) : (comment.selectors || []);
+      const selector = selectors.find(item => item.type === 'TextQuoteSelector');
       prefix = selector?.prefix || ''; suffix = selector?.suffix || '';
     } catch { /* 选择器损坏时忽略 */ }
     if (!prefix && !suffix) return null;
