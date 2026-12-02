@@ -619,8 +619,8 @@ export function createApp({ dataDir = process.env.REVIEW_DATA_DIR || join(ROOT, 
             } else {
               lines.push('> 整体建议', '');
             }
-            lines.push(c.body, '');
-            for (const r of c.replies) lines.push(`**${r.author}** · ${r.created}`, '', r.body, '');
+            lines.push(`批注：${c.body}`, '');
+            for (const r of c.replies) lines.push(`**${r.author}** · ${r.created}`, '', `回复：${r.body}`, '');
           }
           return download(res, lines.join('\n'), `${doc.title}-v${version}-评审意见.md`, 'text/markdown; charset=utf-8');
         }

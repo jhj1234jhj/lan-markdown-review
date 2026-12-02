@@ -37,6 +37,7 @@ test('two reviewers, live notifications, replies, exports, revision isolation an
     assert.match(exported.body, /这一段需要讨论。/);
     assert.match(exported.body, /上下文（原文第 \d+ 行）/);
     assert.match(exported.body, /【这一段需要讨论。】/);
+    assert.match(exported.body, /批注：建议补充验收标准。/);
     assert.match(exported.body, /首个版本，暂无修改记录/);
     const exportContext = await request(app,`/api/documents/${id}/export?v=1&format=json`);
     assert.ok(exportContext.body.comments[0].context.before.length > 0);
