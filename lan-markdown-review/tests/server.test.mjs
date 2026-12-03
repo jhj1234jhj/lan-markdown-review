@@ -337,6 +337,23 @@ test('service API returns everything with include=all', async () => {
   } finally { await app.close(); }
 });
 
+test('export downloads are gzipped for large documents', async () => {
+  const app = await launch(tempDir());
+  try {
+    const session = await request(app, '/api/session', 'POST', { name: '导出压缩' });
+    const cookie = session.headers.get('set-cookie').split(';')[0];
+    const body = Array.from({ length: 60 }, (_, i) => `第 ${i + 1} 段内容，用来让导出超过 1KB。`).join('\n\n');
+    const created = await request(app, '/api/documents', 'POST', { filename: 'big.md', markdown: `# 大文档\n\n${body}\n` }, cookie);
+    const md = await fetch(`${app.url}/api/documents/${created.body.id}/export?format=md`, { headers: { 'Accept-Encoding': 'gzip' } });
+    assert.equal(md.status, 200);
+    assert.equal(md.headers.get('content-encoding'), 'gzip');
+    assert.ok((await md.text()).includes('# 大文档'));
+    const json = await fetch(`${app.url}/api/documents/${created.body.id}/export?format=json`, { headers: { 'Accept-Encoding': 'gzip' } });
+    assert.equal(json.headers.get('content-encoding'), 'gzip');
+    assert.equal((await json.json()).schema, 'lan-review/2');
+  } finally { await app.close(); }
+});
+
 test('editing a version carries images forward', async () => {
   const app = await launch(tempDir());
   try {

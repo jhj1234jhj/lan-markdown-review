@@ -146,6 +146,7 @@ export function createApp({ dataDir = process.env.REVIEW_DATA_DIR || join(ROOT, 
       if (bytes > 8 * 1024 * 1024) fail(400, '图片总大小不能超过 8 MB');
       stmt('INSERT OR REPLACE INTO assets VALUES(?,?,?,?,?)').run(id, version, a.path, a.mime, buffer);
     }
+    changeCache.clear();
   }
   function createDocument(body, author, ownerId = null) {
     const filename = text(body.filename || 'document.md', '文件名', 250);
@@ -212,7 +213,14 @@ export function createApp({ dataDir = process.env.REVIEW_DATA_DIR || join(ROOT, 
     WHERE (? IS NULL OR d.owner_id IN (SELECT id FROM users WHERE account=? OR name=?) OR d.id IN (SELECT doc_id FROM revisions WHERE author=?))
       AND (? IS NULL OR d.updated>=?) AND (? IS NULL OR d.updated<=?)
     ORDER BY d.updated DESC LIMIT ?`).all(owner, owner, owner, owner, since, since, until, until, limit);
+  const changeCache = new Map();
   const documentChanges = (id, upto) => {
+    const key = `${id}:${upto}`;
+    if (changeCache.has(key)) {
+      const cached = changeCache.get(key);
+      changeCache.delete(key); changeCache.set(key, cached); // LRU
+      return cached;
+    }
     const rows = stmt('SELECT version, markdown, author, created FROM revisions WHERE doc_id=? AND version<=? ORDER BY version').all(id, upto);
     const changes = [];
     for (let i = 1; i < rows.length; i += 1) {
@@ -225,6 +233,8 @@ export function createApp({ dataDir = process.env.REVIEW_DATA_DIR || join(ROOT, 
         ops,
       });
     }
+    changeCache.set(key, changes);
+    if (changeCache.size > 50) changeCache.delete(changeCache.keys().next().value);
     return changes;
   };
   const quoteContext = (markdown, comment) => {
@@ -309,7 +319,23 @@ export function createApp({ dataDir = process.env.REVIEW_DATA_DIR || join(ROOT, 
     headers['Content-Length'] = body.length;
     res.writeHead(status, headers); res.end(body);
   };
-  const download = (res, contents, filename, mime) => { res.writeHead(200, { 'Content-Type': mime, 'Content-Disposition': `attachment; filename="review-export"; filename*=UTF-8''${encodeURIComponent(filename)}`, 'Cache-Control': 'no-store' }); res.end(contents); };
+  const download = (res, contents, filename, mime) => {
+    const body = Buffer.isBuffer(contents) ? contents : Buffer.from(contents);
+    const headers = {
+      'Content-Type': mime,
+      'Content-Disposition': `attachment; filename="review-export"; filename*=UTF-8''${encodeURIComponent(filename)}`,
+      'Cache-Control': 'no-store',
+      Vary: 'Accept-Encoding',
+      'Content-Length': body.length,
+    };
+    if (body.length > 1024 && /^(text\/|application\/json)/.test(mime) && /\bgzip\b/.test(res.req?.headers['accept-encoding'] || '')) {
+      const zipped = gzipSync(body);
+      headers['Content-Encoding'] = 'gzip';
+      headers['Content-Length'] = zipped.length;
+      res.writeHead(200, headers); res.end(zipped); return;
+    }
+    res.writeHead(200, headers); res.end(body);
+  };
   // 静态文件缓存：按 mtime 失效，输出 ETag 与 gzip，命中 ETag 直接 304。
   const staticCache = new Map();
   const compressible = mime => /^(text\/|application\/(json|javascript)|image\/svg)/.test(mime);
@@ -471,6 +497,7 @@ export function createApp({ dataDir = process.env.REVIEW_DATA_DIR || join(ROOT, 
             stmt('DELETE FROM revisions WHERE doc_id=?').run(id);
             stmt('DELETE FROM documents WHERE id=?').run(id);
           });
+          changeCache.clear();
           notify(id, 'documents');
           return json(res, { ok: true, id, shortId: doc.short_id });
         }
@@ -516,6 +543,7 @@ export function createApp({ dataDir = process.env.REVIEW_DATA_DIR || join(ROOT, 
             stmt('DELETE FROM revisions WHERE doc_id=? AND version=?').run(id, target);
             stmt('UPDATE documents SET latest=?,updated=? WHERE id=?').run(target - 1, now(), id);
           });
+          changeCache.clear();
           notify(id, 'documents');
           return json(res, { id, shortId: doc.short_id, latest: target - 1, keptComments: kept.length, removedComments: comments.length - kept.length });
         }

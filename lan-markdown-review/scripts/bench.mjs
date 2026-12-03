@@ -61,6 +61,11 @@ const results = [];
 results.push(await time('列表（' + created + ' 篇）', `/api/documents?limit=500`));
 results.push(await time('批注（200 条 + 200 回复）', `/api/documents/${rich.id}/comments?v=1`));
 results.push(await time('详情（60 个版本）', `/api/documents/${many.id}`));
+results.push(await time('导出 Markdown（200 条批注）', `/api/documents/${rich.id}/export?v=1&format=md`));
+results.push(await time('导出 JSON（200 条批注）', `/api/documents/${rich.id}/export?v=1&format=json`));
+results.push(await time('include=all（200 条批注）', `/api/service/documents/${rich.short_id ?? rich.shortId}?include=all`));
+results.push(await time('导出 Markdown（60 个版本）', `/api/documents/${many.id}/export?v=60&format=md`));
+results.push(await time('include=all（60 个版本）', `/api/service/documents/${many.short_id ?? many.shortId}?include=all`));
 results.push(await time('静态 app.js', `/dist/app.js`, {}, 10));
 results.push(await time('首页 HTML', `/`, {}, 10));
 

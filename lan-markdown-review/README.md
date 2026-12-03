@@ -4,7 +4,7 @@
 
 ## 快速开始
 
-需要 Node.js ≥ 24（服务端使用内置 `node:sqlite`）。仓库不含构建产物，先装依赖并构建前端，再启动：
+需要 Node.js ≥ 24（服务端使用内置 `node:sqlite`）。仓库不含构建产物，先装依赖并构建前端，再启动。从 GitHub clone 后工程在仓库的 `lan-markdown-review/` 子目录，先 `cd lan-markdown-review`：
 
 ```powershell
 pnpm install
@@ -49,6 +49,21 @@ pnpm start
 - 版本列表：`GET /api/service/documents/<ID>?include=versions`
 
 首页左侧的文档库可以按 **账号** 和 **时间**（今天 / 近 7 天 / 近 30 天）筛选，和搜索框叠加使用；每篇文档下面显示所有者与更新时间。
+
+### 常用操作对照
+
+| 目的 | 网页 | 命令行 / skill |
+| --- | --- | --- |
+| 启动服务 | `pnpm start` | `python lan-review-skill/scripts/setup.py` |
+| 导入文档 | 左侧「导入文档」 | `python client/review.py submit 方案.md` |
+| 分享 | 右上角「分享」 | 上传后打印的局域网链接 |
+| 看意见 | 右侧批注区 | `python client/review.py comments <短id>` |
+| 取回全部 | 「导出意见」 | `python client/review.py fetch <短id>`（单个 Markdown） |
+| 看某版 | `↶ 回退` / `↷ 恢复` | `python client/review.py latest <短id> --version N` |
+| 看修改 | 正文逐版 diff | `python client/review.py diff <短id>` |
+| 找文档 | 搜索 / 账号 / 时间 | `python client/review.py list --account alice` |
+
+上传/取回的身份规则：上传需要一个**账号**（skill 会自动创建并复用凭据）；取回在同一局域网只读开放，不需要账号。
 
 ## 部署与数据
 
@@ -221,7 +236,7 @@ python client/review.py list --account alice --since 2026-11-01
 ## 测试与验收
 
 ```powershell
-pnpm test     # node --test：接口、账号与 token、短 id、SSE、导出、版本隔离、重启持久化、非法输入、跨站拦截、锚定、压缩、性能冒烟
+pnpm test     # node --test：接口、系统全链路、CLI、短 id、SSE、版本隔离、重启持久化、压缩、性能冒烟
 pnpm build    # esbuild 打包 src/ → public/dist
 pnpm qa       # 6768 端口，独立数据目录，手动浏览器验收
 ```
@@ -234,19 +249,23 @@ pnpm qa       # 6768 端口，独立数据目录，手动浏览器验收
 
 | 场景 | 优化前 | 优化后 |
 | --- | --- | --- |
-| 文档列表（800 篇） | 5.1ms · 188KB | 4.8–5.1ms · **21.7KB**（gzip） |
-| 批注（200 条 + 200 回复） | 5.2ms · 127KB | **3.5–4.1ms** · 13KB（批量取回复） |
+| 文档列表（800 篇） | 5.1ms · 188KB | 4.7ms · **21.7KB**（gzip） |
+| 批注（200 条 + 200 回复） | 5.2ms · 127KB | **3.9ms** · 13KB（批量取回复） |
+| 导出 Markdown（200 条批注） | 2.9ms · 68.7KB | **3.3ms** · **7.7KB**（gzip） |
+| 导出 JSON（200 条批注） | 4.3ms · 248KB | **5.0ms** · **15.7KB**（gzip） |
+| 60 个版本的 `include=all` | 1.2ms | **1.05ms**（diff 缓存） |
 | `app.js` 传输 | 305KB | **110KB**（gzip） |
 | 再次访问静态资源 | 200 + 全文 | **304**（ETag 命中） |
 | 300 条批注下切换状态 | ~100ms | **~70ms**（增量锚点） |
 
-三轮优化：
+四轮优化：
 
 1. **查询层**：批注回复一次批量查询替代 N+1；文档列表用一次聚合连接替代 5 个相关子查询；补 `comments(doc_id,version,status)`、`documents(updated)` 索引；SQLite 开 `synchronous=NORMAL`、`cache_size=16MB`、`temp_store=MEMORY`。
 2. **传输层**：静态文件按 mtime 缓存，输出 `ETag` 与 gzip，命中 `If-None-Match` 直接 304；超过 1KB 的 JSON 响应自动 gzip；带内容哈希的 chunk 用一年 immutable 缓存。
-3. **渲染层**：批注锚点增量计算（只算新增/失效的，状态切换不再重算全部）；账号下拉按签名缓存；SSE 连发事件合并成一次 120ms 刷新。
+3. **渲染层**：批注锚点增量计算；账号下拉按签名缓存；SSE 连发事件合并成一次 120ms 刷新。
+4. **导出层**：下载响应（Markdown/JSON）也走 gzip；逐版 diff 结果按 `doc:version` 做 50 条 LRU 缓存，新增/回退/删除版本时清空。
 
-复测命令：`node scripts/bench.mjs 800`；`tests/server.test.mjs` 里的 `performance smoke` 用例会守住列表与批注的响应时间。
+复测命令：`node scripts/bench.mjs 800`；`tests/system.test.mjs` 覆盖全链路，`tests/cli.test.mjs` 覆盖命令行，`tests/SYSTEM_TESTS.md` 是完整用例清单（含手工项）。
 
 ## 第三方
 
